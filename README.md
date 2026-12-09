@@ -308,6 +308,13 @@ Free code signing provided by [SignPath.io](https://signpath.io/), certificate b
 
 ---
 
+## Community & Announcements
+
+- **In-App Announcements**: Starting with `v0.10.0`, the macOS and Windows desktop apps support built-in official Markdown announcements for release highlights, service notices, and tips.
+- **Join the User Group**: To keep QR codes out of the repository, please open the OpenUU desktop app (macOS / Windows) and click the **Community / Join Group** button in the **bottom-left corner** of the sidebar to get the latest WeChat / WhatsApp group entry.
+
+---
+
 ## Feedback and License
 
 If OpenUU is useful to you, a Star on GitHub helps. Bug reports, platform requests (Linux, for example) and technical proposals are welcome in [Issues](https://github.com/onekb/OpenUU/issues). For security and supply-chain audit reasons, external pull requests aren't accepted (see [#5](https://github.com/onekb/OpenUU/issues/5)).

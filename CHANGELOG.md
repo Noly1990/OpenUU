@@ -4,75 +4,55 @@ This file tracks key updates for each OpenUU release and stays in sync with GitH
 
 本文件记录 OpenUU 各版本的核心更新内容，并与 GitHub Releases 发布说明保持同步。自 `v0.7.15` 起，所有发布说明均同步提供**英文**与**简体中文**版本。
 
-## [v0.9.9-exp.3] - 2026-12-09 (Beta)
+## [v0.10.0] - 2026-12-09
 
 ### English
 
-#### 🍎 Fix macOS Host Crash on Client Connect When an App Reports `pid == -1` (#23)
-- **Guard Negative `processIdentifier` (`HostAppLibraryCatalog.swift`)**:
-  - Filtered out `NSRunningApplication` entries with `processIdentifier <= 0` in `buildAppList` and clamped `pid` with `UInt32(max(pid, 0))`, preventing a fatal Swift trap (`Negative value is not representable`) on client connect when running apps such as Claude Desktop report `pid == -1`.
-- Includes all fixes from `v0.9.9-exp.1` (#16) and `v0.9.9-exp.2` (#22).
-
-### 简体中文
-
-#### 🍎 修复 macOS 被控端在存在 `pid == -1` 应用（如 Claude 桌面版）时客户端连入闪退（#23）
-- **过滤非法负 PID 并防溢出强转（`HostAppLibraryCatalog.swift`）**：
-  - 在 `buildAppList` 枚举运行中应用时过滤 `processIdentifier <= 0` 的条目，并将 `UInt32(pid)` 改为 `UInt32(max(pid, 0))`，修复当本机运行 Claude 桌面版等上报 `pid == -1` 的应用时，客户端一连接就触发 Swift 整数溢出崩溃的问题。
-- 同步包含 `v0.9.9-exp.1`（#16）与 `v0.9.9-exp.2`（#22）的全部安全与稳定性修复。
-
----
-
-## [v0.9.9-exp.2] - 2026-12-09 (Beta)
-
-### English
+#### 📢 In-App Announcements & Community Group Entry (macOS & Windows)
+- **Built-In Official Announcements & Community Entry (`CommunityFeedManager`, `CommunitySheetsView.swift`, `CommunityDialogs.cs`, Cloudflare Worker)**:
+  - Added server-controlled in-app Markdown announcements and a bottom-left sidebar **Community / Join Group** entry on macOS and Windows desktop apps, backed by Cloudflare R2 assets so users can read release notices and join the WeChat / WhatsApp community directly inside the app without stale links.
 
 #### 🛡️ Security Hardening: Trust Boundaries, LAN Ticket Pinning, Global Rate Limiting & Windows Protections (#22)
 - **Separate Outbound Trust from Inbound Authorization (`identity.rs`, `ffi.rs`, `transport.rs`)**:
-  - Added `allow_inbound: bool` (defaulting to `false`) to `TrustedPeer`. Outbound connections to remote hosts no longer grant reciprocal passwordless inbound control over the local machine; only clients that explicitly authenticated inbound with the local Host's PIN receive `allow_inbound = true`.
-  - Added regression test `outbound_only_trust_cannot_bypass_host_pin`.
+  - Added `allow_inbound: bool` (defaulting to `false`) to `TrustedPeer` so outbound connections to remote hosts no longer grant reciprocal passwordless inbound control over the local machine; only clients that explicitly authenticated inbound with the local Host's PIN receive `allow_inbound = true`.
 - **Enforce Ticket Identity & Cert Fingerprint on LAN mDNS Fast Path (`ffi.rs`)**:
-  - When connecting with an `openuu://` ticket, the LAN mDNS fast path now prioritizes matching by `endpoint_id` / `device_id`, rejects advertisements contradicting the ticket's claimed identity, enforces `ticket.cert_fingerprint` directly as the TLS pin, and skips unpinned mDNS fast-path if a ticket carries an Ed25519 `endpoint_id` without a TLS fingerprint.
+  - Prioritized `endpoint_id` / `device_id` matching on the LAN mDNS fast path, rejected advertisements contradicting the supplied `openuu://` ticket, enforced `ticket.cert_fingerprint` as the TLS pin, and skipped unpinned mDNS fast-path whenever a ticket carries an Ed25519 `endpoint_id` without a TLS fingerprint.
 - **Host-Wide Global PIN Brute-Force Protection (`wan.rs`, `transport.rs`)**:
-  - Added a host-wide global failure window (`15` failed PIN attempts within 10 minutes across all identities → 10-minute lockout for untrusted PIN attempts) alongside per-peer limits, stopping attackers from rotating random `iroh` identities while never locking out already-authorized inbound devices.
+  - Added a host-wide global failure window (`15` failed PIN attempts within 10 minutes across all identities → 10-minute lockout for untrusted PIN attempts) alongside per-peer limits, stopping attackers from rotating random `iroh` identities while preserving access for already-authorized inbound devices.
 - **Windows Service Protected-Directory Check & Fail-Closed Updater Verification (`WindowsServiceManager.cs`, `AppUpdater.cs`)**:
-  - `WindowsServiceManager` now verifies the executable resides under a Windows-protected directory (`Program Files` / `Program Files (x86)`) before registering an auto-start `LocalSystem` service, preventing local privilege escalation from user-writable portable folders.
-  - `AppUpdater` now enforces fail-closed SHA-256 verification and refuses to install updates when an integrity digest is missing.
+  - Verified the executable resides under `Program Files` / `Program Files (x86)` before registering an auto-start `LocalSystem` service, and enforced fail-closed SHA-256 verification before installing downloaded updates.
+
+#### 🔒 Preserve Unified Auth Error on Host Rejection (#16)
+- **Reliable Rejection Delivery & Neutral Close Reason (`transport.rs`)**:
+  - Flushed the rejection `HelloAck` (`ctrl_tx.finish()` + bounded wait) before tearing down QUIC with a neutral `b"auth rejected"` close reason, and mapped QUIC `ApplicationClosed` error codes `1 / 2` to `UNIFIED_AUTH_OR_CODE_ERR` / `RATE_LIMIT_ERR` on both Quinn and Iroh so wrong passwords show the unified auth prompt instead of `connection lost`.
+
+#### 🍎 Fix macOS Host Crash on Negative `processIdentifier` (#23)
+- **Guard `processIdentifier <= 0` (`HostAppLibraryCatalog.swift`)**:
+  - Filtered out `NSRunningApplication` entries with `processIdentifier <= 0` and clamped `UInt32(max(pid, 0))`, fixing the fatal crash on client connect when running apps such as Claude Desktop report `pid == -1`.
 
 ### 简体中文
+
+#### 📢 新增应用内官方公告与交流群入口（macOS & Windows）
+- **应用内 Markdown 公告与社群入口（`CommunityFeedManager`、`CommunitySheetsView.swift`、`CommunityDialogs.cs`、Cloudflare Worker）**：
+  - 在 macOS 与 Windows 桌面端新增服务端下发的官方 Markdown 公告与左下角「**交流群 / 加入群聊**」入口，结合 Cloudflare R2 托管静态资源，方便在应用内第一时间获取版本动态、服务通知与最新微信 / WhatsApp 入群方式。
 
 #### 🛡️ 安全加固：信任边界隔离、局域网 Ticket 证书固定、全局防爆破与 Windows 服务/更新保护（#22）
 - **隔离出站信任与入站免密授权（`identity.rs`、`ffi.rs`、`transport.rs`）**：
-  - 为 `TrustedPeer` 新增 `allow_inbound: bool`（默认 `false`）。主动连接远端主机时记录的信任信息不再自动授予对方免密反向控制本机的权限；仅当对方曾使用本机访问密码通过入站鉴权时才授予 `allow_inbound = true`。
-  - 新增回归单测 `outbound_only_trust_cannot_bypass_host_pin`。
+  - 为 `TrustedPeer` 新增 `allow_inbound: bool`（默认 `false`），主动连接远端主机不再自动授予对方免密反向控制本机的权限；仅当对方曾使用本机访问密码通过入站鉴权时才授予 `allow_inbound = true`。
 - **局域网 mDNS 快速路径强制校验 Ticket 身份与证书指纹（`ffi.rs`）**：
-  - 使用 `openuu://` 直连 Ticket 时，mDNS 优先按 `endpoint_id` / `device_id` 匹配并拒绝与 Ticket 身份冲突的局域网广播，直接使用 Ticket 自带的 `cert_fingerprint` 进行 TLS 固定；若 Ticket 含 Ed25519 `endpoint_id` 但无 TLS 指纹，则跳过无固定 mDNS 路径改走 Ed25519 强校验通道。
+  - 使用 `openuu://` 直连 Ticket 时优先按 `endpoint_id` / `device_id` 匹配并拒绝冲突广播，直接使用 Ticket 自带的 `cert_fingerprint` 做 TLS 固定；若 Ticket 含 Ed25519 `endpoint_id` 但无 TLS 指纹则跳过无固定 mDNS 路径。
 - **被控端新增全局防换身份爆破限流（`wan.rs`、`transport.rs`）**：
-  - 在单客户端限流基础上新增主机级全局失败窗口（10 分钟内跨所有身份累计 15 次错误触发 10 分钟全局锁定），阻止攻击者频繁更换随机 `iroh` 身份绕过限流，同时不影响已授权的入站设备重连。
+  - 在单客户端限流基础上新增主机级全局失败窗口（10 分钟内跨所有身份累计 15 次错误触发 10 分钟全局锁定），阻止攻击者频繁更换随机 `iroh` 身份绕过限流，同时不影响已授权入站设备重连。
 - **Windows 便携版服务目录保护与更新器强制 SHA-256 校验（`WindowsServiceManager.cs`、`AppUpdater.cs`）**：
-  - 注册 `LocalSystem` 后台服务前强制校验程序位于受保护系统目录（`Program Files` / `Program Files (x86)`），阻止从桌面/下载等普通用户可写便携目录注册 SYSTEM 服务带来的本地提权风险。
-  - Windows 自动更新器改为 fail-closed 强校验，缺少有效 SHA-256 摘要时拒绝自动安装。
+  - 注册 `LocalSystem` 后台服务前强制校验程序位于 `Program Files` / `Program Files (x86)` 受保护目录；Windows 自动更新器改为 fail-closed 强校验，缺少有效 SHA-256 摘要时拒绝安装。
 
----
+#### 🔒 修复密码错误误报网络断线，保持统一鉴权提示防设备码枚举（#16）
+- **可靠送达拒绝帧与中立关闭原因（`transport.rs`）**：
+  - 被控端拒连时先 `ctrl_tx.finish()` 并短暂等待对端读完统一拒绝 `HelloAck` 后再以中立原因 `auth rejected` 关闭 QUIC；客户端同时将 Quinn / Iroh 的 `ApplicationClosed` 错误码 `1 / 2` 兜底映射回统一报错，消除误导性的 `connection lost` 并防止设备码枚举。
 
-## [v0.9.9-exp.1] - 2026-12-09 (Beta)
-
-### English
-
-#### 🔒 Preserve Unified Auth Error on Host Rejection & Prevent Device Code Enumeration (#16)
-- **Flush Rejection `HelloAck` Before QUIC Close (`crates/openuu-core/src/transport.rs`)**:
-  - When the Host rejects an unauthenticated handshake (wrong/missing PIN or rate limit), it now calls `ctrl_tx.finish()` and waits briefly (up to 350ms) for the Client to receive the unified `HelloAck` rejection before closing the QUIC connection, replacing the leaking `b"invalid pin"` close reason with a neutral `b"auth rejected"`.
-- **Map QUIC ApplicationClose Codes to Unified Auth Errors (`crates/openuu-core/src/transport.rs`)**:
-  - Client-side `BackendRecvStream::read_exact` (both Quinn and Iroh) now maps `ApplicationClosed` error code `1` → `UNIFIED_AUTH_OR_CODE_ERR` ("Invalid device code or access password") and code `2` → `RATE_LIMIT_ERR`, so users no longer see a misleading `iroh read_exact failed: connection lost` error and device-code existence cannot be distinguished from a wrong password.
-- **Unit Test**: Added `wrong_pin_delivers_unified_auth_error_without_connection_lost` covering wrong-PIN handshake rejection end-to-end.
-
-### 简体中文
-
-#### 🔒 修复密码错误被误报为网络断线，保持统一鉴权提示防设备码枚举（#16）
-- **被控端先可靠送达拒绝帧再关闭连接（`crates/openuu-core/src/transport.rs`）**：
-  - 被控端拒绝未通过鉴权或触发限流的握手时，先调用 `ctrl_tx.finish()` 并短暂等待（最多 350ms）对端读完统一的拒绝 `HelloAck` 后再关闭 QUIC 连接，同时将关闭帧原因由明文 `invalid pin` 改为中立的 `auth rejected`，避免暴露具体拒绝原因。
-- **客户端兜底映射 QUIC 关闭码（`crates/openuu-core/src/transport.rs`）**：
-  - 客户端 `BackendRecvStream::read_exact`（同时覆盖 Quinn 与 Iroh）将 `ApplicationClosed` 错误码 `1` 统一映射为「设备代码不存在或访问密码错误」（`UNIFIED_AUTH_OR_CODE_ERR`）、错误码 `2` 映射为限流提示，彻底消除误导性的 `iroh read_exact failed: connection lost`，并确保设备码不存在与密码错误返回完全一致的提示。
-- **单元测试**：新增 `wrong_pin_delivers_unified_auth_error_without_connection_lost` 端到端回归测试。
+#### 🍎 修复 macOS 被控端遇到 `pid == -1` 应用时连入闪退（#23）
+- **过滤非法负 PID（`HostAppLibraryCatalog.swift`）**：
+  - 枚举运行中应用时过滤 `processIdentifier <= 0` 的条目并改为 `UInt32(max(pid, 0))`，修复本机运行 Claude 桌面版等上报 `pid == -1` 应用时客户端连入闪退的问题。
 
 ---
 

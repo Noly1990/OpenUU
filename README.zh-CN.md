@@ -308,6 +308,13 @@ Free code signing provided by [SignPath.io](https://signpath.io/), certificate b
 
 ---
 
+## 交流群与官方公告
+
+- **应用内公告**：自 `v0.10.0` 起，macOS 与 Windows 桌面端支持应用内官方 Markdown 公告，及时同步版本动态、服务通知与使用技巧。
+- **加入交流群**：本 README 不直接放置二维码；如需加入微信 / WhatsApp 交流群，请打开 OpenUU 桌面端（macOS / Windows），直接点击**界面左下角的「交流群 / 加入群聊」入口**即可获取最新入群方式。
+
+---
+
 ## 反馈与开源协议
 
 如果 OpenUU 对你有用，欢迎在 GitHub 点个 Star。问题反馈、新平台需求（比如 Linux）和技术建议，请提交 [Issue](https://github.com/onekb/OpenUU/issues)。出于安全与供应链审计考虑，本仓库不接受外部 Pull Request（详见 [#5](https://github.com/onekb/OpenUU/issues/5)）。
