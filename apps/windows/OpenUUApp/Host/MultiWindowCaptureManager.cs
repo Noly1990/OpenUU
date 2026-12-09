@@ -32,6 +32,7 @@ public sealed class MultiWindowCaptureManager : IDisposable
     private readonly Dictionary<string, uint> _primaryWindowByApp = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<uint, SuppressedWindowState> _suppressedWindows = new();
     private readonly Dictionary<uint, ScreenCaptureEngine> _engines = new();
+    private uint? _mobileActiveWindowId;
     private readonly Dictionary<uint, string> _windowIconCache = new();
     private List<ShareableWindowItem> _lastTrackedWindows = new();
     private List<WindowTopologyItem> _lastTopology = new();
@@ -126,6 +127,31 @@ public sealed class MultiWindowCaptureManager : IDisposable
         }
     }
 
+    public void SetMobileActiveWindow(uint? windowId)
+    {
+        if (_mobileActiveWindowId == windowId) return;
+        _mobileActiveWindowId = windowId;
+        ApplyMobileWindowPauseState();
+    }
+
+    private void ApplyMobileWindowPauseState()
+    {
+        if (_mobileActiveWindowId is not uint activeId)
+        {
+            foreach (var eng in _engines.Values)
+                eng.SetStreamPaused(false);
+            return;
+        }
+        int pausedCount = 0;
+        foreach (var (winId, eng) in _engines)
+        {
+            bool shouldPause = !eng.IsFloatingPopover && (activeId == 0 || winId != activeId);
+            eng.SetStreamPaused(shouldPause);
+            if (shouldPause) pausedCount++;
+        }
+        OpenUULogger.Shared.Info("CAPTURE", $"mobile_focus active_win={activeId} total_engines={_engines.Count} paused={pausedCount}");
+    }
+
     public void HandleCongestion(uint windowId)
     {
         if (windowId != 0 && _engines.TryGetValue(windowId, out var target))
@@ -197,6 +223,8 @@ public sealed class MultiWindowCaptureManager : IDisposable
         WindowCatalog.RestoreMinimizedAppWindows(appId, _sharedPids);
 
         SyncAppWindows(forcePublish: true);
+        if (_mobileActiveWindowId.HasValue && _primaryWindowByApp.TryGetValue(appId, out uint newPrimary))
+            SetMobileActiveWindow(newPrimary);
         EnsurePolling();
     }
 
@@ -244,6 +272,11 @@ public sealed class MultiWindowCaptureManager : IDisposable
         _fullDesktopLogicalSize = eng.StartDesktopCapture(FullDesktopWindowId, _targetFps);
         _isSharingFullDesktop = true;
         _engines[FullDesktopWindowId] = eng;
+        if (_mobileActiveWindowId.HasValue)
+        {
+            _mobileActiveWindowId = FullDesktopWindowId;
+            ApplyMobileWindowPauseState();
+        }
         PublishTopology(_lastTrackedWindows, force: true);
         OpenUULogger.Shared.Info("CAPTURE", $"started full_desktop res={_fullDesktopLogicalSize.W}x{_fullDesktopLogicalSize.H} fps={_targetFps}");
         OnStatus?.Invoke(L10n.F("host.cap_start_desktop", _fullDesktopLogicalSize.W, _fullDesktopLogicalSize.H));
@@ -373,6 +406,7 @@ public sealed class MultiWindowCaptureManager : IDisposable
         foreach (var eng in _engines.Values)
             eng.Dispose();
         _engines.Clear();
+        _mobileActiveWindowId = null;
         _windowIconCache.Clear();
         _lastTrackedWindows.Clear();
         _sharedAppIds.Clear();
@@ -545,6 +579,10 @@ public sealed class MultiWindowCaptureManager : IDisposable
             };
             newEng.StartWindowCapture(w, _targetFps);
             _engines[w.WindowId] = newEng;
+            if (_mobileActiveWindowId is uint activeId && !w.IsPopup)
+            {
+                newEng.SetStreamPaused(activeId == 0 || w.WindowId != activeId);
+            }
             startedAny = true;
             OpenUULogger.Shared.Info("CAPTURE", $"started win={w.WindowId} app={w.AppName} popup={w.IsPopup} size={(int)w.LogicalWidth}x{(int)w.LogicalHeight}");
             OnStatus?.Invoke(L10n.F("host.cap_start_win", w.AppName, w.Title));

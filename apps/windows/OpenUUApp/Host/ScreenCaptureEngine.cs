@@ -53,16 +53,29 @@ public sealed unsafe class ScreenCaptureEngine : IDisposable
     private ClientStreamQualityConfig _clientQuality = new();
     private volatile int _congestionLevel;
     private long _lastCongestionTickMs;
+    private long _lastCongestionKeyframeTickMs;
+    private volatile bool _streamPaused;
     private volatile bool _forceKeyframe = true;
     private volatile bool _reconfigRequested;
+
+    public bool IsFloatingPopover => _isFloatingPopover;
+
+    public void SetStreamPaused(bool paused)
+    {
+        bool wasPaused = _streamPaused;
+        _streamPaused = paused;
+        if (wasPaused && !paused)
+            _forceKeyframe = true;
+    }
 
     public uint LinkRttMs
     {
         get => _linkRttMs;
         set
         {
-            uint prevBucket = _linkRttMs >= 140 ? 2u : (_linkRttMs >= 65 ? 1u : 0u);
-            uint nextBucket = value >= 140 ? 2u : (value >= 65 ? 1u : 0u);
+            static uint Bucket(uint ms) => ms >= 260 ? 4u : (ms >= 180 ? 3u : (ms >= 120 ? 2u : (ms >= 65 ? 1u : 0u)));
+            uint prevBucket = Bucket(_linkRttMs);
+            uint nextBucket = Bucket(value);
             _linkRttMs = value;
             if (prevBucket != nextBucket)
                 _reconfigRequested = true;
@@ -85,13 +98,28 @@ public sealed unsafe class ScreenCaptureEngine : IDisposable
 
     public void HandleCongestion()
     {
-        if (!_isFloatingPopover && _congestionLevel < 2)
+        int maxLevel = _networkTier == StreamNetworkTier.WanRelay ? 3 : 2;
+        if (!_isFloatingPopover && _congestionLevel < maxLevel)
         {
-            _congestionLevel = Math.Min(2, _congestionLevel + 1);
+            _congestionLevel = Math.Min(maxLevel, _congestionLevel + 1);
             _reconfigRequested = true;
         }
-        Interlocked.Exchange(ref _lastCongestionTickMs, Environment.TickCount64);
-        _forceKeyframe = true;
+        long now = Environment.TickCount64;
+        Interlocked.Exchange(ref _lastCongestionTickMs, now);
+        if (_networkTier == StreamNetworkTier.WanRelay)
+        {
+            // Coalesce recovery IDRs on TCP relay (at most 1 per 3s) to avoid IDR storms
+            long prevKf = Interlocked.Read(ref _lastCongestionKeyframeTickMs);
+            if (now - prevKf >= 3000)
+            {
+                Interlocked.Exchange(ref _lastCongestionKeyframeTickMs, now);
+                _forceKeyframe = true;
+            }
+        }
+        else
+        {
+            _forceKeyframe = true;
+        }
     }
 
     public bool DynamicResolutionEnabled
@@ -275,7 +303,7 @@ public sealed unsafe class ScreenCaptureEngine : IDisposable
                 {
                     StreamNetworkTier.Lan => 3200f,
                     StreamNetworkTier.WanDirect => (rttMs >= 140 || congLevel >= 2) ? 1280f : ((rttMs >= 65 || congLevel == 1) ? 1600f : 2560f),
-                    StreamNetworkTier.WanRelay => (rttMs >= 130 || congLevel >= 1) ? 1280f : 1920f,
+                    StreamNetworkTier.WanRelay => (rttMs >= 260 || congLevel >= 2) ? 1280f : ((rttMs >= 160 || congLevel == 1) ? 1600f : 1920f),
                     _ => 2560f
                 }
                 : tier switch
@@ -314,7 +342,7 @@ public sealed unsafe class ScreenCaptureEngine : IDisposable
         {
             StreamNetworkTier.Lan => Math.Clamp(baseFps, 20, 60),
             StreamNetworkTier.WanDirect => Math.Clamp(baseFps, 20, (rttMs >= 95 || congLevel >= 1) ? 30 : 45),
-            StreamNetworkTier.WanRelay => Math.Min(30, Math.Max(20, baseFps)),
+            StreamNetworkTier.WanRelay => Math.Min((rttMs >= 250 || congLevel >= 2) ? 18 : ((rttMs >= 160 || congLevel >= 1) ? 20 : 24), Math.Max(15, baseFps)),
             _ => 45
         };
         cap = q.Mode switch
@@ -338,7 +366,7 @@ public sealed unsafe class ScreenCaptureEngine : IDisposable
         {
             StreamNetworkTier.Lan => Math.Max(4_000_000, (int)(Math.Min(16_000_000L, Math.Max(6_000_000L, (long)(pixels * 4.2))) * fpsFactor)),
             StreamNetworkTier.WanDirect => Math.Max(1_800_000, (int)(Math.Min(6_500_000L, Math.Max(2_400_000L, (long)(pixels * 2.1))) * fpsFactor)),
-            StreamNetworkTier.WanRelay => (int)Math.Clamp((long)(pixels * 1.35), 1_000_000L, 3_000_000L),
+            StreamNetworkTier.WanRelay => (int)Math.Clamp((long)(pixels * 2.1), 1_200_000L, 4_900_000L),
             _ => 6_000_000
         };
         bps = q.Mode switch
@@ -348,20 +376,25 @@ public sealed unsafe class ScreenCaptureEngine : IDisposable
                 {
                     StreamNetworkTier.Lan => 16_000_000,
                     StreamNetworkTier.WanDirect => 10_000_000,
-                    _ => 4_800_000
+                    _ => 4_900_000
                 },
                 Math.Max(bps, (int)(pixels * (tier == StreamNetworkTier.Lan ? 4.2 : 2.3) * fpsFactor))
             ),
             2 => Math.Min(bps, Math.Min(3_600_000, Math.Max(1_200_000, (int)(pixels * 1.85 * fpsFactor)))),
             3 => Math.Min(bps, Math.Min(1_750_000, Math.Max(750_000, (int)(pixels * 1.25 * fpsFactor)))),
             4 => Math.Min(bps, Math.Min(920_000, Math.Max(450_000, (int)(pixels * 0.90 * fpsFactor)))),
-            _ => rttMs >= 140 ? Math.Min(bps, 1_300_000) : (rttMs >= 65 && tier != StreamNetworkTier.Lan ? Math.Min(bps, 2_200_000) : bps)
+            _ => tier == StreamNetworkTier.WanRelay
+                ? (rttMs >= 260 ? Math.Min(bps, 900_000)
+                    : (rttMs >= 180 ? Math.Min(bps, 1_800_000)
+                        : (rttMs >= 120 ? Math.Min(bps, 3_000_000) : Math.Min(bps, 4_900_000))))
+                : (rttMs >= 160 ? Math.Min(bps, 1_800_000) : bps)
         };
-        if (congLevel == 1) bps = (int)(bps * 0.72);
-        else if (congLevel >= 2) bps = (int)(bps * 0.52);
+        if (congLevel == 1) bps = (int)(bps * 0.78);
+        else if (congLevel == 2) bps = (int)(bps * 0.58);
+        else if (congLevel >= 3) bps = (int)(bps * 0.42);
         if (q.MaxBitrateKbps > 0)
             bps = Math.Min(bps, Math.Max(350_000, q.MaxBitrateKbps * 1000));
-        return Math.Max(350_000, bps);
+        return Math.Max(tier == StreamNetworkTier.WanRelay ? 280_000 : 350_000, bps);
     }
 
     private void CaptureLoop(CancellationToken ct)
@@ -408,6 +441,11 @@ public sealed unsafe class ScreenCaptureEngine : IDisposable
 
             while (!ct.IsCancellationRequested)
             {
+                if (_streamPaused)
+                {
+                    Thread.Sleep(35);
+                    continue;
+                }
                 long frameStartMs = sw.ElapsedMilliseconds;
 
                 if (!_isFullDesktop && _targetHwnd != IntPtr.Zero)
@@ -450,7 +488,8 @@ public sealed unsafe class ScreenCaptureEngine : IDisposable
                     snapPhysW = _physicalWidth;
                     snapPhysH = _physicalHeight;
                 }
-                if (_congestionLevel > 0 && Environment.TickCount64 - Interlocked.Read(ref _lastCongestionTickMs) >= 8000)
+                long decayMs = _networkTier == StreamNetworkTier.WanRelay ? 10_000 : 8_000;
+                if (_congestionLevel > 0 && Environment.TickCount64 - Interlocked.Read(ref _lastCongestionTickMs) >= decayMs)
                 {
                     _congestionLevel = Math.Max(0, _congestionLevel - 1);
                     Interlocked.Exchange(ref _lastCongestionTickMs, Environment.TickCount64);

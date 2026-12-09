@@ -347,6 +347,7 @@ public sealed class ServiceHostWorker : IDisposable
                         _mobileViewport.HandleViewportRequest(evt);
                         _dispatcher.BeginInvoke(() =>
                         {
+                            _captureManager.SetMobileActiveWindow(evt.TargetWindowId ?? 0);
                             _captureManager.SyncNow();
                             if ((evt.FontZoomDelta ?? 0) != 0)
                                 PushHostAppListToClient(includeInstalled: false);

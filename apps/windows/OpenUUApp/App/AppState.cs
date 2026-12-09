@@ -884,6 +884,7 @@ public sealed class AppState : ObservableBase, IDisposable
                         MobileViewport.HandleViewportRequest(evt);
                         System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
                         {
+                            CaptureManager.SetMobileActiveWindow(evt.TargetWindowId ?? 0);
                             CaptureManager.SyncNow();
                             if ((evt.FontZoomDelta ?? 0) != 0)
                                 PushHostAppListToClient(includeInstalled: false);
