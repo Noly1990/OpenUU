@@ -75,14 +75,26 @@ for file in "$SRC_DIR"/*; do
   key="${TAG}/${base}"
   ctype="$(guess_content_type "$base")"
   echo "  -> r2://${BUCKET}/${key} (${ctype})"
-  (
-    cd "$WORKER_DIR"
-    "$WRANGLER" r2 object put "${BUCKET}/${key}" \
-      --file "$file" \
-      --content-type "$ctype" \
-      --cache-control "public, max-age=31536000, immutable" \
-      --remote
-  )
+  attempt=1
+  while true; do
+    if (
+      cd "$WORKER_DIR"
+      "$WRANGLER" r2 object put "${BUCKET}/${key}" \
+        --file "$file" \
+        --content-type "$ctype" \
+        --cache-control "public, max-age=31536000, immutable" \
+        --remote
+    ); then
+      break
+    fi
+    if [ "$attempt" -ge 4 ]; then
+      echo "ERROR: Failed to upload ${key} after ${attempt} attempts." >&2
+      exit 1
+    fi
+    echo "WARN: Upload failed for ${key} (attempt ${attempt}/4); retrying in $((attempt * 3))s..." >&2
+    sleep $((attempt * 3))
+    attempt=$((attempt + 1))
+  done
   COUNT=$((COUNT + 1))
 done
 
