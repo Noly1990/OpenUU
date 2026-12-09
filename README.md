@@ -239,7 +239,7 @@ The transport and protocol core is shared Rust (`openuu-core`); each platform ha
 - **All platforms**: Rust toolchain (`rustup` / `cargo`)
 - **macOS / iOS**: Xcode 15+ (Swift toolchain and iOS SDK)
 - **Windows**: .NET 8 SDK (`x64`); optional [Inno Setup 6](https://jrsoftware.org/isinfo.php) to produce `Setup.exe` (skipped if not installed)
-- **Linux**: GTK 4 & Libadwaita (`libgtk-4-dev`, `libadwaita-1-dev`), GStreamer 1.0 (`libgstreamer1.0-dev`, `libgstreamer-plugins-base1.0-dev`), PipeWire / PulseAudio (`libpulse-dev`), and X11 dev headers (`libx11-dev`, `libxcomposite-dev`, `libxdamage-dev`, `libxtst-dev`, `libxrandr-dev`)
+- **Linux**: GTK 4 & Libadwaita (`libgtk-4-dev`, `libadwaita-1-dev`), GStreamer 1.0 (`libgstreamer1.0-dev`, `libgstreamer-plugins-base1.0-dev`), D-Bus (`libdbus-1-dev`), PipeWire / PulseAudio (`libpulse-dev`), Wayland (`libwayland-dev`), and X11 dev headers (`libx11-dev`, `libxcomposite-dev`, `libxdamage-dev`, `libxfixes-dev`, `libxtst-dev`, `libxrandr-dev`)
 - **Android**: JDK 21, Android SDK and NDK (`ANDROID_HOME`)
 - **Web Client**: `rustup target add wasm32-unknown-unknown`, `wasm-bindgen-cli`, optional `wasm-opt` (`binaryen`)
 

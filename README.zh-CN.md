@@ -239,7 +239,7 @@ OpenUU 默认使用公共节点，开箱即可跨公网连接，不需要先准�
 - **所有平台**：Rust 工具链（`rustup` / `cargo`）
 - **macOS / iOS**：Xcode 15+（Swift 工具链与 iOS SDK）
 - **Windows**：.NET 8 SDK（`x64`）；可选安装 [Inno Setup 6](https://jrsoftware.org/isinfo.php) 以生成 `Setup.exe`（未安装时自动跳过）
-- **Linux**：GTK 4 与 Libadwaita（`libgtk-4-dev`、`libadwaita-1-dev`）、GStreamer 1.0（`libgstreamer1.0-dev`、`libgstreamer-plugins-base1.0-dev`）、PipeWire / PulseAudio（`libpulse-dev`）及 X11 开发头文件（`libx11-dev`、`libxcomposite-dev`、`libxdamage-dev`、`libxtst-dev`、`libxrandr-dev`）
+- **Linux**：GTK 4 与 Libadwaita（`libgtk-4-dev`、`libadwaita-1-dev`）、GStreamer 1.0（`libgstreamer1.0-dev`、`libgstreamer-plugins-base1.0-dev`）、D-Bus（`libdbus-1-dev`）、PipeWire / PulseAudio（`libpulse-dev`）、Wayland（`libwayland-dev`）及 X11 开发头文件（`libx11-dev`、`libxcomposite-dev`、`libxdamage-dev`、`libxfixes-dev`、`libxtst-dev`、`libxrandr-dev`）
 - **Android**：JDK 21、Android SDK 与 NDK（`ANDROID_HOME`）
 - **网页客户端**：`rustup target add wasm32-unknown-unknown`、`wasm-bindgen-cli`，可选 `wasm-opt`（`binaryen`）
 
