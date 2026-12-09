@@ -27,6 +27,7 @@ public sealed class UserPrefsModel
     public bool MuteHostAudio { get; set; } = true;
     public bool DynamicRes { get; set; } = true;
     public int TargetFps { get; set; } = 45;
+    public uint DefaultQualityMode { get; set; } = 0;
     public bool DebugHud { get; set; } = false;
     public bool MapCtrlToMacCommand { get; set; } = true;
     public string CaptureScheme { get; set; } = "main";
@@ -201,6 +202,23 @@ public sealed class AppState : ObservableBase, IDisposable
                 SavePrefs();
                 SyncHostDiagState();
                 PushServicePatchIfActive(new ServiceHostConfigPatch { TargetFps = value });
+            }
+        }
+    }
+
+    private uint _defaultQualityMode = 0;
+    public uint DefaultQualityMode
+    {
+        get => _defaultQualityMode;
+        set
+        {
+            uint clamped = value <= 4 ? value : 0u;
+            if (SetField(ref _defaultQualityMode, clamped))
+            {
+                _prefs.DefaultQualityMode = clamped;
+                SavePrefs();
+                foreach (var sess in _sessions.Values)
+                    sess.ApplyStreamQuality(clamped);
             }
         }
     }
@@ -725,6 +743,7 @@ public sealed class AppState : ObservableBase, IDisposable
         _muteHostAudioDuringRemote = _prefs.MuteHostAudio;
         _dynamicResolutionBoost = _prefs.DynamicRes;
         _targetFps = _prefs.TargetFps is 30 or 45 or 60 ? _prefs.TargetFps : 45;
+        _defaultQualityMode = _prefs.DefaultQualityMode <= 4 ? _prefs.DefaultQualityMode : 0u;
         _showDebugHud = _prefs.DebugHud;
         _mapCtrlToMacCommand = _prefs.MapCtrlToMacCommand;
         _captureScheme = string.IsNullOrWhiteSpace(_prefs.CaptureScheme) ? "main" : _prefs.CaptureScheme;
@@ -1274,6 +1293,7 @@ public sealed class AppState : ObservableBase, IDisposable
             ShowDebugHud = _showDebugHud,
             MapCtrlToMacCommandPref = _mapCtrlToMacCommand
         };
+        sess.ApplyStreamQuality(_defaultQualityMode);
 
         sess.OnStateMutated = () =>
         {

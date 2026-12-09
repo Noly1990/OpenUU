@@ -62,6 +62,7 @@ final class RemotePeerSession: ObservableObject, Identifiable {
     func applyStreamQuality(mode: StreamQualityMode, preferHEVC: Bool = true) {
         self.qualityMode = mode
         self.preferHEVC = preferHEVC
+        broadcastToSessionProxies(ParentToProxyControl(kind: .setQualityMode, uint32Value: mode.rawValue))
         if phase.isConnected {
             bridge.sendStreamQuality(
                 qualityMode: mode.rawValue,
@@ -389,6 +390,7 @@ final class RemotePeerSession: ObservableObject, Identifiable {
             ParentToProxyControl(
                 kind: .syncInitialState,
                 boolValue: showDebugHUD,
+                uint32Value: qualityMode.rawValue,
                 secondBoolValue: isAudioMuted,
                 thirdBoolValue: isWanMode
             ),
@@ -476,6 +478,11 @@ final class RemotePeerSession: ObservableObject, Identifiable {
 
         case .toggleAudioMute:
             isAudioMuted.toggle()
+
+        case .setQualityMode:
+            if let raw = msg.qualityMode, let mode = StreamQualityMode(rawValue: raw) {
+                applyStreamQuality(mode: mode, preferHEVC: preferHEVC)
+            }
 
         case .cancelIncomingBlob:
             if let blobID = msg.blobID, !blobID.isEmpty {
@@ -740,6 +747,7 @@ final class RemotePeerSession: ObservableObject, Identifiable {
             ParentToProxyControl(
                 kind: .syncInitialState,
                 boolValue: showDebugHUD,
+                uint32Value: qualityMode.rawValue,
                 stringValue: "clear_suppressed",
                 secondBoolValue: isAudioMuted,
                 thirdBoolValue: isWanMode

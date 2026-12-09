@@ -4,6 +4,30 @@ This file tracks key updates for each OpenUU release and stays in sync with GitH
 
 本文件记录 OpenUU 各版本的核心更新内容，并与 GitHub Releases 发布说明保持同步。自 `v0.7.15` 起，所有发布说明均同步提供**英文**与**简体中文**版本。
 
+## [v0.10.3] - 2026-12-09
+
+### English
+
+#### 🎞️ Desktop Stream Quality Presets & Live Switcher (macOS & Windows)
+- **Persistent Default Stream Quality in Settings**:
+  - Added a 5-tier **Default Quality** selector (**Auto / Original / Balanced / Smooth / Fast**) with per-tier resolution & frame-rate descriptions to both macOS (`GeneralSettingsView`) and Windows (`Settings`) pages, matching mobile and Web clients.
+  - Changes persist across restarts and immediately sync to all active remote sessions as well as newly connected sessions.
+- **In-Window Live Quality Switcher**:
+  - Added a compact quality dropdown button next to the audio mute button in both macOS and Windows remote proxy window floating/detached capsule toolbars, letting users switch stream quality on the fly with instant keyframe refresh and bidirectional state sync across windows.
+- **Full 10-Language Localization**:
+  - Added localized quality labels, descriptions, and tooltips across all 10 desktop languages (Simplified Chinese, Traditional Chinese, English, Japanese, Korean, German, French, Spanish, Portuguese, and Russian).
+
+### 简体中文
+
+#### 🎞️ 桌面端画质档位设置与窗口内实时切换（macOS & Windows）
+- **设置页新增持久化默认画质档位**：
+  - 在 macOS 与 Windows「设置」页新增 5 档 **默认画质档位** 选择器（**自动 / 原画 / 均衡 / 流畅 / 极速**）及各档位分辨率与帧率说明，与移动端和 Web 端保持一致。
+  - 选择结果会自动持久化保存，修改后会实时下发至所有活跃远控会话，并在后续新建连接时自动生效。
+- **远控窗口胶囊栏实时切换画质**：
+  - 在 macOS 与 Windows 远控窗口的顶部悬浮胶囊栏（及外置分离标题栏）静音按钮旁新增画质下拉菜单，支持随时切换 5 档画质并立即请求关键帧刷新，多窗口状态自动同步。
+- **全语言本地化补齐**：
+  - 同步补齐桌面端全部 10 种语言（简中、繁中、英、日、韩、德、法、西、葡、俄）的画质档位文案与提示。
+
 ## [v0.10.1] - 2026-12-09
 
 ### English

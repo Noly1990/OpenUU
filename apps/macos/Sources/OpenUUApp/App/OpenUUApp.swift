@@ -78,6 +78,7 @@ final class AppState: ObservableObject {
         static let notificationSync = "openuu.shared.notificationSync"
         static let dynamicRes = "openuu.host.dynamicResolutionBoost"
         static let targetFPS = "openuu.host.targetFPS"
+        static let defaultQuality = "openuu.client.defaultQualityMode"
         static let debugHUD = "openuu.client.showDebugHUD"
         static let remoteAudioSync = "openuu.host.remoteAudioSync"
         static let muteHostAudio = "openuu.host.muteHostAudio"
@@ -157,11 +158,26 @@ final class AppState: ObservableObject {
             syncHostDiagState()
         }
     }
+    @Published var defaultQualityMode: StreamQualityMode = {
+        if let saved = UserDefaults.standard.object(forKey: PrefKey.defaultQuality) as? Int,
+           let mode = StreamQualityMode(rawValue: UInt32(max(0, saved))) {
+            return mode
+        }
+        return .auto
+    }() {
+        didSet {
+            UserDefaults.standard.set(Int(defaultQualityMode.rawValue), forKey: PrefKey.defaultQuality)
+            for sess in sessions.values {
+                sess.applyStreamQuality(mode: defaultQualityMode)
+            }
+        }
+    }
     @Published var showDebugHUD: Bool = UserDefaults.standard.object(forKey: PrefKey.debugHUD) as? Bool ?? false {
         didSet {
             UserDefaults.standard.set(showDebugHUD, forKey: PrefKey.debugHUD)
             for sess in sessions.values {
                 sess.showDebugHUD = showDebugHUD
+        sess.qualityMode = defaultQualityMode
             }
         }
     }
@@ -1013,6 +1029,7 @@ final class AppState: ObservableObject {
             wanConfig: currentWanConfigModel()
         )
         sess.showDebugHUD = showDebugHUD
+        sess.qualityMode = defaultQualityMode
         sess.onStateMutated = { [weak self] in
             self?.objectWillChange.send()
         }

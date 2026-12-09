@@ -175,6 +175,25 @@ struct GeneralSettingsView: View {
                 GroupBox(L10n.t("settings.video_group")) {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
+                            Text(L10n.t("settings.default_quality"))
+                                .frame(width: 128, alignment: .leading)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Picker("", selection: $state.defaultQualityMode) {
+                                    ForEach(StreamQualityMode.allCases) { mode in
+                                        Text(mode.shortLabel).tag(mode)
+                                    }
+                                }
+                                .labelsHidden()
+                                .pickerStyle(.segmented)
+                                .frame(maxWidth: 420)
+                                Text(state.defaultQualityMode.detailLabel)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                        }
+
+                        HStack {
                             Text(L10n.t("settings.max_fps"))
                                 .frame(width: 128, alignment: .leading)
                             Picker("", selection: $state.targetFPS) {

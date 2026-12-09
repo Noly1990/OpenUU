@@ -560,6 +560,7 @@ final class DockProxyRunner: NSObject, NSApplicationDelegate {
     private var locallyClosedWindows: Set<UInt32> = []
     private var showDebugHUD = false
     private var isAudioMuted = false
+    private var currentQualityMode: StreamQualityMode = .auto
     private var remoteHostOS: String = ""
     private var isTerminatingProgrammatically = false
     private var parentWatchTimer: Timer?
@@ -793,6 +794,12 @@ final class DockProxyRunner: NSObject, NSApplicationDelegate {
                     ctrl.setAudioMuted(muted)
                 }
             }
+            if let raw = msg.uint32Value, let mode = StreamQualityMode(rawValue: raw) {
+                currentQualityMode = mode
+                for ctrl in proxyWindows.values {
+                    ctrl.setQualityMode(mode)
+                }
+            }
             if let wan = msg.thirdBoolValue {
                 fastVideoRouter.setWanJitterMode(wan)
             }
@@ -844,6 +851,14 @@ final class DockProxyRunner: NSObject, NSApplicationDelegate {
                 isAudioMuted = muted
                 for ctrl in proxyWindows.values {
                     ctrl.setAudioMuted(muted)
+                }
+            }
+
+        case .setQualityMode:
+            if let raw = msg.uint32Value, let mode = StreamQualityMode(rawValue: raw) {
+                currentQualityMode = mode
+                for ctrl in proxyWindows.values {
+                    ctrl.setQualityMode(mode)
                 }
             }
 
@@ -999,9 +1014,13 @@ final class DockProxyRunner: NSObject, NSApplicationDelegate {
         }
         controller.setDebugHUDVisible(showDebugHUD)
         controller.setAudioMuted(isAudioMuted)
+        controller.setQualityMode(currentQualityMode)
         controller.setRemoteHostOS(remoteHostOS)
         controller.onToggleAudioMute = { [weak self] in
             self?.ipcClient.sendControl(ProxyToParentControl(kind: .toggleAudioMute))
+        }
+        controller.onSelectQualityMode = { [weak self] mode in
+            self?.ipcClient.sendControl(ProxyToParentControl(kind: .setQualityMode, qualityMode: mode.rawValue))
         }
         controller.onBeforePasteShortcut = { [weak self] in
             self?.ipcClient.sendControl(ProxyToParentControl(kind: .beforePasteShortcut))

@@ -141,13 +141,15 @@ public sealed class RemotePeerSession : ObservableBase, IDisposable
 
     public void ApplyStreamQuality(uint mode, bool preferHevc = true)
     {
-        QualityMode = mode;
+        QualityMode = mode <= 4 ? mode : 0u;
         PreferHevc = preferHevc;
+        foreach (var win in _proxyWindows.Values)
+            win.SetQualityMode(QualityMode);
         if (IsConnected)
         {
             bool hevcSupported = VideoDisplayRenderer.ProbeHevcDecoderSupported();
             Bridge.SendStreamQuality(
-                qualityMode: mode,
+                qualityMode: QualityMode,
                 maxLongEdge: 0,
                 maxFps: 0,
                 maxBitrateKbps: 0,
@@ -828,8 +830,10 @@ public sealed class RemotePeerSession : ObservableBase, IDisposable
 
         pw.SetDebugHudVisible(_showDebugHud);
         pw.SetAudioMuted(_isAudioMuted);
+        pw.SetQualityMode(QualityMode);
         pw.SetRemoteHostOs(_remoteHostOs);
         pw.OnToggleAudioMute = () => IsAudioMuted = !IsAudioMuted;
+        pw.OnSelectQualityMode = mode => ApplyStreamQuality(mode, PreferHevc);
         if (_windowToBundleId.TryGetValue(windowId, out var badgeBid) &&
             _latestBadges.TryGetValue(badgeBid, out var badgeText) &&
             !string.IsNullOrEmpty(badgeText))

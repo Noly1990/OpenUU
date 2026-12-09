@@ -56,6 +56,10 @@ final class ProxyWindowController: NSWindowController, NSWindowDelegate {
         get { interactiveView.onToggleAudioMute }
         set { interactiveView.onToggleAudioMute = newValue }
     }
+    var onSelectQualityMode: ((StreamQualityMode) -> Void)? {
+        get { interactiveView.onSelectQualityMode }
+        set { interactiveView.onSelectQualityMode = newValue }
+    }
     var onBeforePasteShortcut: (() -> Void)? {
         get { interactiveView.onBeforePasteShortcut }
         set { interactiveView.onBeforePasteShortcut = newValue }
@@ -73,6 +77,7 @@ final class ProxyWindowController: NSWindowController, NSWindowDelegate {
     private var detachedBarView: HoverTitlebarView?
     private var currentTitle: String = ""
     private var currentAudioMuted = false
+    private var currentQualityMode: StreamQualityMode = .auto
     private var currentRemoteHostOS: String = ""
     private var isClosingProgrammatically = false
     private var isLiveResizing = false
@@ -173,6 +178,7 @@ final class ProxyWindowController: NSWindowController, NSWindowDelegate {
             barView.setDetached(true)
             barView.setTitle(currentTitle)
             barView.setAudioMuted(currentAudioMuted)
+            barView.setQualityMode(currentQualityMode)
             barView.setFullDesktopMode(currentWindowID == MultiWindowCaptureManager.fullDesktopWindowID)
             barView.setRemoteHostOS(currentRemoteHostOS)
             barView.setSystemShortcutCapture(
@@ -192,6 +198,9 @@ final class ProxyWindowController: NSWindowController, NSWindowDelegate {
             }
             barView.onMuteClicked = { [weak self] in
                 self?.onToggleAudioMute?()
+            }
+            barView.onSelectQualityMode = { [weak self] mode in
+                self?.onSelectQualityMode?(mode)
             }
             barView.onToggleDockClicked = { [weak self] in
                 self?.setTitlebarDetached(false)
@@ -245,7 +254,7 @@ final class ProxyWindowController: NSWindowController, NSWindowDelegate {
     private func repositionDetachedBar() {
         guard isTitlebarDetached, !isFloatingPopover,
               let parent = window, let panel = detachedBarPanel else { return }
-        let barWidth = min(max(336, parent.frame.width * 0.58), 460)
+        let barWidth = min(max(396, parent.frame.width * 0.62), 520)
         let barHeight: CGFloat = 28
         let gap: CGFloat = 6
 
@@ -636,6 +645,12 @@ final class ProxyWindowController: NSWindowController, NSWindowDelegate {
         detachedBarView?.setAudioMuted(muted)
     }
 
+    func setQualityMode(_ mode: StreamQualityMode) {
+        currentQualityMode = mode
+        interactiveView.setQualityMode(mode)
+        detachedBarView?.setQualityMode(mode)
+    }
+
     func setRemoteHostOS(_ os: String) {
         let normalized = os.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         currentRemoteHostOS = normalized
@@ -699,6 +714,7 @@ final class ProxyInteractiveView: NSView, @preconcurrency NSTextInputClient, NSD
     private let onDebugLog: ((String) -> Void)?
     var onBeforePasteShortcut: (() -> Void)?
     var onToggleAudioMute: (() -> Void)?
+    var onSelectQualityMode: ((StreamQualityMode) -> Void)?
     var onToggleDockBar: (() -> Void)?
     var onToggleShortcutCapture: (() -> Void)?
     var onSendWindowsQuickKey: ((WindowsQuickKeyAction) -> Void)?
@@ -796,6 +812,9 @@ final class ProxyInteractiveView: NSView, @preconcurrency NSTextInputClient, NSD
         hoverBar.onMuteClicked = { [weak self] in
             self?.onToggleAudioMute?()
         }
+        hoverBar.onSelectQualityMode = { [weak self] mode in
+            self?.onSelectQualityMode?(mode)
+        }
         hoverBar.onToggleDockClicked = { [weak self] in
             self?.onToggleDockBar?()
         }
@@ -814,6 +833,10 @@ final class ProxyInteractiveView: NSView, @preconcurrency NSTextInputClient, NSD
 
     func setAudioMuted(_ muted: Bool) {
         hoverBar.setAudioMuted(muted)
+    }
+
+    func setQualityMode(_ mode: StreamQualityMode) {
+        hoverBar.setQualityMode(mode)
     }
 
     func setRemoteHostOS(_ os: String) {
@@ -951,7 +974,7 @@ final class ProxyInteractiveView: NSView, @preconcurrency NSTextInputClient, NSD
         renderer.displayLayer.frame = bounds
         CATransaction.commit()
 
-        let barWidth = min(max(336, bounds.width * 0.58), 460)
+        let barWidth = min(max(396, bounds.width * 0.62), 520)
         let barHeight: CGFloat = 28
         hoverBar.frame = NSRect(
             x: (bounds.width - barWidth) / 2,
@@ -1411,12 +1434,14 @@ private final class HoverTitlebarView: NSVisualEffectView {
     private let windowsKeysButton = NSButton()
     private let shortcutCaptureButton = NSButton()
     private let dockToggleButton = NSButton()
+    private let qualityButton = NSButton()
     private let muteButton = NSButton()
     private let closeButton = NSButton()
     weak var dragTargetWindow: NSWindow?
     var onCloseClicked: (() -> Void)?
     var onCloseRemoteClicked: (() -> Void)?
     var onMuteClicked: (() -> Void)?
+    var onSelectQualityMode: ((StreamQualityMode) -> Void)?
     var onToggleDockClicked: (() -> Void)?
     var onToggleShortcutCaptureClicked: (() -> Void)?
     var onSendWindowsQuickKey: ((WindowsQuickKeyAction) -> Void)?
@@ -1485,6 +1510,21 @@ private final class HoverTitlebarView: NSVisualEffectView {
         dockToggleButton.action = #selector(handleToggleDock)
         addSubview(dockToggleButton)
 
+        qualityButton.bezelStyle = .inline
+        qualityButton.isBordered = false
+        qualityButton.imagePosition = .imageLeading
+        qualityButton.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
+        qualityButton.contentTintColor = .labelColor
+        qualityButton.wantsLayer = true
+        qualityButton.layer?.cornerRadius = 7
+        qualityButton.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.10).cgColor
+        qualityButton.layer?.borderWidth = 0.5
+        qualityButton.layer?.borderColor = NSColor.white.withAlphaComponent(0.16).cgColor
+        qualityButton.refusesFirstResponder = true
+        qualityButton.target = self
+        qualityButton.action = #selector(handleQualityMenu)
+        addSubview(qualityButton)
+
         muteButton.bezelStyle = .inline
         muteButton.isBordered = false
         muteButton.title = ""
@@ -1509,6 +1549,7 @@ private final class HoverTitlebarView: NSVisualEffectView {
     }
 
     private var currentMuted = false
+    private var currentQualityMode: StreamQualityMode = .auto
     private var currentIsDesktop = false
     private var currentRemoteHostOS = ""
     private var currentDetached = false
@@ -1527,6 +1568,7 @@ private final class HoverTitlebarView: NSVisualEffectView {
         closeButton.image = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: L10n.t("proxy.close_stream_a11y"))
         setDetached(currentDetached)
         setAudioMuted(currentMuted)
+        setQualityMode(currentQualityMode)
         setFullDesktopMode(currentIsDesktop)
         setSystemShortcutCapture(enabled: currentShortcutEnabled, active: currentShortcutActive, needsPermission: currentShortcutNeedsPerm)
     }
@@ -1558,6 +1600,19 @@ private final class HoverTitlebarView: NSVisualEffectView {
         )
         muteButton.contentTintColor = muted ? .secondaryLabelColor : .systemGreen
         muteButton.toolTip = muted ? L10n.t("proxy.audio_off_tip") : L10n.t("proxy.audio_on_tip")
+    }
+
+    func setQualityMode(_ mode: StreamQualityMode) {
+        currentQualityMode = mode
+        let cfg = NSImage.SymbolConfiguration(pointSize: 10, weight: .medium)
+        qualityButton.image = NSImage(
+            systemSymbolName: "slider.horizontal.3",
+            accessibilityDescription: L10n.t("proxy.quality_btn_a11y")
+        )?.withSymbolConfiguration(cfg)
+        qualityButton.title = " " + mode.shortLabel + " ▾"
+        qualityButton.contentTintColor = (mode == .high) ? .controlAccentColor : .labelColor
+        qualityButton.toolTip = L10n.f("proxy.quality_btn_tip", mode.shortLabel, mode.detailLabel)
+        needsLayout = true
     }
 
     func setSystemShortcutCapture(enabled: Bool, active: Bool, needsPermission: Bool) {
@@ -1611,6 +1666,7 @@ private final class HoverTitlebarView: NSVisualEffectView {
         }
         let shortcutBtnW: CGFloat = shortcutCaptureButton.isHidden ? 0 : 24
         let dockBtnW: CGFloat = 24
+        let qualityBtnW: CGFloat = max(56, ceil(qualityButton.fittingSize.width) + 12)
         let muteBtnW: CGFloat = 24
         let rightBtnW: CGFloat = max(64, ceil(closeButton.fittingSize.width) + 6)
         let btnH: CGFloat = 20
@@ -1621,7 +1677,8 @@ private final class HoverTitlebarView: NSVisualEffectView {
         }
         closeButton.frame = NSRect(x: bounds.width - rightBtnW - 8, y: (bounds.height - btnH) / 2, width: rightBtnW, height: btnH)
         muteButton.frame = NSRect(x: closeButton.frame.minX - muteBtnW - 4, y: (bounds.height - btnH) / 2, width: muteBtnW, height: btnH)
-        dockToggleButton.frame = NSRect(x: muteButton.frame.minX - dockBtnW - 2, y: (bounds.height - btnH) / 2, width: dockBtnW, height: btnH)
+        qualityButton.frame = NSRect(x: muteButton.frame.minX - qualityBtnW - 4, y: (bounds.height - btnH) / 2, width: qualityBtnW, height: btnH)
+        dockToggleButton.frame = NSRect(x: qualityButton.frame.minX - dockBtnW - 4, y: (bounds.height - btnH) / 2, width: dockBtnW, height: btnH)
         var titleEndX = dockToggleButton.frame.minX - 6
         if !shortcutCaptureButton.isHidden {
             shortcutCaptureButton.frame = NSRect(x: dockToggleButton.frame.minX - shortcutBtnW - 2, y: (bounds.height - btnH) / 2, width: shortcutBtnW, height: btnH)
@@ -1666,6 +1723,29 @@ private final class HoverTitlebarView: NSVisualEffectView {
 
     @objc private func handleMute() {
         onMuteClicked?()
+    }
+
+    @objc private func handleQualityMenu() {
+        let menu = NSMenu()
+        for mode in StreamQualityMode.allCases {
+            let item = NSMenuItem(
+                title: "\(mode.shortLabel)  —  \(mode.detailLabel)",
+                action: #selector(handleQualityMenuItem(_:)),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.tag = Int(mode.rawValue)
+            item.state = (mode == currentQualityMode) ? .on : .off
+            menu.addItem(item)
+        }
+        let anchor = NSPoint(x: 0, y: -4)
+        menu.popUp(positioning: nil, at: anchor, in: qualityButton)
+    }
+
+    @objc private func handleQualityMenuItem(_ sender: NSMenuItem) {
+        if let mode = StreamQualityMode(rawValue: UInt32(max(0, sender.tag))) {
+            onSelectQualityMode?(mode)
+        }
     }
 
     @objc private func handleToggleDock() {

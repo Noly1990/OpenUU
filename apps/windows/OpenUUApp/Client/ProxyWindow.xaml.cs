@@ -51,6 +51,7 @@ public partial class ProxyWindow : Window
     private WpfButton? _detachedWinKeysBtn;
     private TextBlock? _detachedTitleText;
     private WpfButton? _detachedDockBtn;
+    private WpfButton? _detachedQualityBtn;
     private WpfButton? _detachedMuteBtn;
     private WpfButton? _detachedCloseStreamBtn;
     private bool _isDraggingFromDetachedBar;
@@ -60,6 +61,7 @@ public partial class ProxyWindow : Window
 
     private bool _isDebugHudEnabled;
     private bool _isAudioMuted;
+    private uint _qualityMode;
     private string _remoteHostOs = "";
     private string? _lastBadgeText;
     private long _lastResizeSentMs;
@@ -87,6 +89,7 @@ public partial class ProxyWindow : Window
     public Action? OnWindowMovedByUser { get; set; }
     public Action? OnBeforePasteShortcut { get; set; }
     public Action? OnToggleAudioMute { get; set; }
+    public Action<uint>? OnSelectQualityMode { get; set; }
 
     public ProxyWindow(
         OpenUUBridge bridge,
@@ -291,6 +294,7 @@ public partial class ProxyWindow : Window
         CloseStreamBtn.Content = isDesktop ? L10n.T("proxy.exit_desktop") : L10n.T("proxy.close_stream");
         MuteAudioBtn.ToolTip = _isAudioMuted ? L10n.T("proxy.audio_muted_tip") : L10n.T("proxy.audio_on_tip");
         DockToggleBtn.ToolTip = L10n.T("proxy.dock_bar_above_tip");
+        UpdateQualityButtonVisuals();
         SyncDetachedBarContent();
         if (!IsFloatingPopover)
             WindowTaskbarInfo.Description = string.IsNullOrWhiteSpace(_lastBadgeText) ? Title : L10n.F("proxy.unread_desc", Title, _lastBadgeText);
@@ -1066,6 +1070,7 @@ public partial class ProxyWindow : Window
             barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             _detachedCloseRemoteBtn = new WpfButton
             {
@@ -1126,6 +1131,17 @@ public partial class ProxyWindow : Window
             Grid.SetColumn(_detachedDockBtn, 2);
             barGrid.Children.Add(_detachedDockBtn);
 
+            _detachedQualityBtn = new WpfButton
+            {
+                Padding = new Thickness(7, 3, 7, 3),
+                Margin = new Thickness(0, 0, 4, 0),
+                FontSize = 11,
+                Style = (Style)FindResource("DarkCapsuleButtonStyle")
+            };
+            _detachedQualityBtn.Click += QualityBtn_Click;
+            Grid.SetColumn(_detachedQualityBtn, 3);
+            barGrid.Children.Add(_detachedQualityBtn);
+
             _detachedMuteBtn = new WpfButton
             {
                 Padding = new Thickness(7, 3, 7, 3),
@@ -1134,7 +1150,7 @@ public partial class ProxyWindow : Window
                 Style = (Style)FindResource("DarkCapsuleButtonStyle")
             };
             _detachedMuteBtn.Click += MuteAudioBtn_Click;
-            Grid.SetColumn(_detachedMuteBtn, 3);
+            Grid.SetColumn(_detachedMuteBtn, 4);
             barGrid.Children.Add(_detachedMuteBtn);
 
             _detachedCloseStreamBtn = new WpfButton
@@ -1145,7 +1161,7 @@ public partial class ProxyWindow : Window
                 Style = (Style)FindResource("DarkCapsuleButtonStyle")
             };
             _detachedCloseStreamBtn.Click += CloseStreamBtn_Click;
-            Grid.SetColumn(_detachedCloseStreamBtn, 4);
+            Grid.SetColumn(_detachedCloseStreamBtn, 5);
             barGrid.Children.Add(_detachedCloseStreamBtn);
 
             var pillBorder = new Border
@@ -1216,6 +1232,15 @@ public partial class ProxyWindow : Window
             _detachedTitleText.Text = Title;
         if (_detachedDockBtn != null)
             _detachedDockBtn.ToolTip = L10n.T("proxy.dock_bar_inside_tip");
+        if (_detachedQualityBtn != null)
+        {
+            string qLabel = QualityModeShortLabel(_qualityMode);
+            _detachedQualityBtn.Content = $"{qLabel} ▾";
+            _detachedQualityBtn.Foreground = _qualityMode == 1
+                ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(96, 165, 250))
+                : new SolidColorBrush(System.Windows.Media.Color.FromRgb(226, 232, 240));
+            _detachedQualityBtn.ToolTip = L10n.F("proxy.quality_btn_tip", qLabel, QualityModeDetailLabel(_qualityMode));
+        }
         if (_detachedMuteBtn != null)
         {
             _detachedMuteBtn.Content = _isAudioMuted ? "🔇" : "🔊";
@@ -1238,7 +1263,7 @@ public partial class ProxyWindow : Window
 
         double winW = ActualWidth > 10 ? ActualWidth : Width;
         double winH = ActualHeight > 10 ? ActualHeight : Height;
-        double barW = Math.Clamp(winW * 0.58, 336.0, 480.0);
+        double barW = Math.Clamp(winW * 0.62, 396.0, 540.0);
         const double barH = 30.0;
         const double gap = 6.0;
 
@@ -1279,6 +1304,7 @@ public partial class ProxyWindow : Window
         _detachedWinKeysBtn = null;
         _detachedTitleText = null;
         _detachedDockBtn = null;
+        _detachedQualityBtn = null;
         _detachedMuteBtn = null;
         _detachedCloseStreamBtn = null;
     }
@@ -1332,6 +1358,69 @@ public partial class ProxyWindow : Window
             : new SolidColorBrush(System.Windows.Media.Color.FromRgb(74, 222, 128));
         MuteAudioBtn.ToolTip = muted ? L10n.T("proxy.audio_muted_tip") : L10n.T("proxy.audio_on_tip");
         SyncDetachedBarContent();
+    }
+
+    private static string QualityModeShortLabel(uint mode) => mode switch
+    {
+        1 => L10n.T("quality.high"),
+        2 => L10n.T("quality.balanced"),
+        3 => L10n.T("quality.smooth"),
+        4 => L10n.T("quality.low"),
+        _ => L10n.T("quality.auto")
+    };
+
+    private static string QualityModeDetailLabel(uint mode) => mode switch
+    {
+        1 => L10n.T("quality.high.detail"),
+        2 => L10n.T("quality.balanced.detail"),
+        3 => L10n.T("quality.smooth.detail"),
+        4 => L10n.T("quality.low.detail"),
+        _ => L10n.T("quality.auto.detail")
+    };
+
+    private void UpdateQualityButtonVisuals()
+    {
+        string qLabel = QualityModeShortLabel(_qualityMode);
+        QualityBtn.Content = $"{qLabel} ▾";
+        QualityBtn.Foreground = _qualityMode == 1
+            ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(96, 165, 250))
+            : new SolidColorBrush(System.Windows.Media.Color.FromRgb(226, 232, 240));
+        QualityBtn.ToolTip = L10n.F("proxy.quality_btn_tip", qLabel, QualityModeDetailLabel(_qualityMode));
+    }
+
+    public void SetQualityMode(uint mode)
+    {
+        _qualityMode = mode <= 4 ? mode : 0u;
+        UpdateQualityButtonVisuals();
+        SyncDetachedBarContent();
+    }
+
+    private void QualityBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not UIElement anchor)
+            return;
+
+        var menu = new WpfContextMenu
+        {
+            PlacementTarget = anchor,
+            Placement = WpfPlacementMode.Bottom,
+            StaysOpen = false
+        };
+
+        for (uint m = 0; m <= 4; m++)
+        {
+            uint modeVal = m;
+            var item = new WpfMenuItem
+            {
+                Header = $"{QualityModeShortLabel(modeVal)}  —  {QualityModeDetailLabel(modeVal)}",
+                IsCheckable = true,
+                IsChecked = _qualityMode == modeVal
+            };
+            item.Click += (_, _) => OnSelectQualityMode?.Invoke(modeVal);
+            menu.Items.Add(item);
+        }
+
+        menu.IsOpen = true;
     }
 
     public void SetRemoteHostOs(string os)

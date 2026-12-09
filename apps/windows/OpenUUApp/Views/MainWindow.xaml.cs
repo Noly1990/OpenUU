@@ -310,6 +310,20 @@ public partial class MainWindow : Window
             if (LanguageCombo.SelectedIndex != (int)_state.SelectedLanguage)
                 LanguageCombo.SelectedIndex = (int)_state.SelectedLanguage;
 
+            QualityAutoBtn.Style = (Style)FindResource(_state.DefaultQualityMode == 0 ? "PrimaryButtonStyle" : "SecondaryButtonStyle");
+            QualityHighBtn.Style = (Style)FindResource(_state.DefaultQualityMode == 1 ? "PrimaryButtonStyle" : "SecondaryButtonStyle");
+            QualityBalancedBtn.Style = (Style)FindResource(_state.DefaultQualityMode == 2 ? "PrimaryButtonStyle" : "SecondaryButtonStyle");
+            QualitySmoothBtn.Style = (Style)FindResource(_state.DefaultQualityMode == 3 ? "PrimaryButtonStyle" : "SecondaryButtonStyle");
+            QualityLowBtn.Style = (Style)FindResource(_state.DefaultQualityMode == 4 ? "PrimaryButtonStyle" : "SecondaryButtonStyle");
+            DefaultQualityDetailText.Text = _state.DefaultQualityMode switch
+            {
+                1 => L10n.T("quality.high.detail"),
+                2 => L10n.T("quality.balanced.detail"),
+                3 => L10n.T("quality.smooth.detail"),
+                4 => L10n.T("quality.low.detail"),
+                _ => L10n.T("quality.auto.detail")
+            };
+
             Fps30Btn.Style = (Style)FindResource(_state.TargetFps == 30 ? "PrimaryButtonStyle" : "SecondaryButtonStyle");
             Fps45Btn.Style = (Style)FindResource(_state.TargetFps == 45 ? "PrimaryButtonStyle" : "SecondaryButtonStyle");
             Fps60Btn.Style = (Style)FindResource(_state.TargetFps == 60 ? "PrimaryButtonStyle" : "SecondaryButtonStyle");
@@ -1795,6 +1809,12 @@ public partial class MainWindow : Window
         if (LanguageCombo.SelectedIndex >= 0)
             _state.SelectedLanguage = (AppLanguage)LanguageCombo.SelectedIndex;
     }
+
+    private void QualityAutoBtn_Click(object sender, RoutedEventArgs e) => _state.DefaultQualityMode = 0;
+    private void QualityHighBtn_Click(object sender, RoutedEventArgs e) => _state.DefaultQualityMode = 1;
+    private void QualityBalancedBtn_Click(object sender, RoutedEventArgs e) => _state.DefaultQualityMode = 2;
+    private void QualitySmoothBtn_Click(object sender, RoutedEventArgs e) => _state.DefaultQualityMode = 3;
+    private void QualityLowBtn_Click(object sender, RoutedEventArgs e) => _state.DefaultQualityMode = 4;
 
     private void Fps30Btn_Click(object sender, RoutedEventArgs e) => _state.TargetFps = 30;
     private void Fps45Btn_Click(object sender, RoutedEventArgs e) => _state.TargetFps = 45;

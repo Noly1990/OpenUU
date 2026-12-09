@@ -23,12 +23,34 @@ enum StreamNetworkTier: String, Sendable {
     }
 }
 
-enum StreamQualityMode: UInt32, CaseIterable, Sendable, Equatable {
+enum StreamQualityMode: UInt32, CaseIterable, Identifiable, Sendable, Equatable {
     case auto = 0
     case high = 1
     case balanced = 2
     case smooth = 3
     case low = 4
+
+    var id: UInt32 { rawValue }
+
+    var shortLabel: String {
+        switch self {
+        case .auto: return L10n.t("quality.auto")
+        case .high: return L10n.t("quality.high")
+        case .balanced: return L10n.t("quality.balanced")
+        case .smooth: return L10n.t("quality.smooth")
+        case .low: return L10n.t("quality.low")
+        }
+    }
+
+    var detailLabel: String {
+        switch self {
+        case .auto: return L10n.t("quality.auto.detail")
+        case .high: return L10n.t("quality.high.detail")
+        case .balanced: return L10n.t("quality.balanced.detail")
+        case .smooth: return L10n.t("quality.smooth.detail")
+        case .low: return L10n.t("quality.low.detail")
+        }
+    }
 }
 
 struct ClientStreamQualityConfig: Sendable, Equatable {

@@ -71,8 +71,8 @@
                 HorizontalAlignment="Center"
                 Margin="0,7,0,0"
                 Height="30"
-                MinWidth="336"
-                MaxWidth="480"
+                MinWidth="396"
+                MaxWidth="540"
                 CornerRadius="15"
                 Background="#D818181B"
                 BorderBrush="#38FFFFFF"
@@ -83,6 +83,7 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
@@ -143,8 +144,17 @@
                           Stretch="Uniform" />
                 </Button>
 
-                <Button x:Name="MuteAudioBtn"
+                <Button x:Name="QualityBtn"
                         Grid.Column="3"
+                        Click="QualityBtn_Click"
+                        Padding="7,3"
+                        Margin="0,0,4,0"
+                        FontSize="11"
+                        Foreground="#E2E8F0"
+                        Style="{StaticResource DarkCapsuleButtonStyle}" />
+
+                <Button x:Name="MuteAudioBtn"
+                        Grid.Column="4"
                         Content="🔊"
                         Click="MuteAudioBtn_Click"
                         ToolTip="{DynamicResource L_proxy_audio_on_tip}"
@@ -155,7 +165,7 @@
                         Style="{StaticResource DarkCapsuleButtonStyle}" />
 
                 <Button x:Name="CloseStreamBtn"
-                        Grid.Column="4"
+                        Grid.Column="5"
                         Content="{DynamicResource L_proxy_close_stream}"
                         Click="CloseStreamBtn_Click"
                         ToolTip="{DynamicResource L_proxy_close_stream_tip}"

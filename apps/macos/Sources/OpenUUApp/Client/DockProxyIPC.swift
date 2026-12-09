@@ -89,6 +89,7 @@ struct ParentToProxyControl: Codable, Sendable {
         case cursorUpdate
         case setDebugHUD
         case setAudioMuted
+        case setQualityMode
         case setWanJitterMode
         case setRemoteHostOS
         case setLanguage
@@ -108,6 +109,7 @@ struct ParentToProxyControl: Codable, Sendable {
     var targetPID: Int32? = nil
     var cursorKind: String? = nil
     var boolValue: Bool? = nil
+    var uint32Value: UInt32? = nil
     var stringValue: String? = nil
     var secondBoolValue: Bool? = nil
     var thirdBoolValue: Bool? = nil
@@ -129,6 +131,7 @@ struct ProxyToParentControl: Codable, Sendable {
         case fileDrop
         case beforePasteShortcut
         case toggleAudioMute
+        case setQualityMode
         case windowClosedByUser
         case cancelIncomingBlob
         case reopenRequested
@@ -161,6 +164,7 @@ struct ProxyToParentControl: Codable, Sendable {
     var text: String? = nil
     var filePaths: [String]? = nil
     var blobID: String? = nil
+    var qualityMode: UInt32? = nil
     var telemetry: VideoStreamTelemetry? = nil
 }
 
