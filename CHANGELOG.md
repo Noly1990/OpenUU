@@ -4,83 +4,39 @@ This file tracks key updates for each OpenUU release and stays in sync with GitH
 
 本文件记录 OpenUU 各版本的核心更新内容，并与 GitHub Releases 发布说明保持同步。自 `v0.7.15` 起，所有发布说明均同步提供**英文**与**简体中文**版本。
 
-## [v0.9.7-exp.4] - 2026-12-09 (Beta)
+## [v0.9.7] - 2026-12-09
 
 ### English
 
-#### ⚡ Mobile Single-Focus Window Streaming, Relay Congestion Tuning & macOS Click Latency Fix
-- **Pause Hidden Windows on Mobile (`MultiWindowCaptureManager.swift`, `ScreenCaptureEngine.swift`, `OpenUUApp.swift`)**:
-  - When a mobile client focuses a specific `target_window_id`, the macOS Host now automatically pauses encoding and streaming for all other hidden normal windows and background full-desktop streams (keeping floating popovers/menus live and emitting an instant IDR keyframe upon switching windows), eliminating multi-window bandwidth contention over cellular/relay links.
-- **Refined Relay Congestion Control & Tighter QUIC Windows (`ScreenCaptureEngine.swift`, `wan.rs`)**:
-  - Refined `wan_relay` adaptive bitrate ramp-up and RTT-aware backoff tiers (`>=120ms / 180ms / 260ms`) for smoother responsiveness under cellular jitter.
-  - Further tightened WAN/Relay QUIC `send_window` (`192 KB`) and `stream_receive_window` (`384 KB`) to minimize queuing delay and prevent relay bufferbloat while preserving >30 Mbps on healthy direct WAN links.
-- **Eliminate ~130ms macOS Click Stalls (`InputInjector.swift`)**:
-  - Excluded transparent macOS system overlay layers (`Notification Center`, `Window Server`, `Control Center`, and full-screen `Dock` layers at `layer >= 20`) from `topmostWindowAtPoint` occlusion checks, removing false occlusion retries on every remote click.
-- **Multi-Platform Beta Build**:
-  - Includes Apple Silicon (`arm64`) + Intel (`x86_64`) macOS DMGs, Android Release-signed APK (with v3 key rotation, #18), and iOS unsigned IPA.
+#### ⚡ Mobile Single-Focus Window Streaming (macOS & Windows Host)
+- **Auto-Pause Hidden Background Windows**: When a phone or tablet focuses a specific window, both macOS and Windows Hosts now automatically pause encoding and streaming for all other hidden windows and background full-desktop streams (keeping context menus and floating popovers live, and emitting an instant IDR keyframe on window switch), eliminating multi-window bandwidth contention while lowering Host encoder load and mobile data usage.
+
+#### 🚀 Relay Weak-Network Smoothness & Anti-Congestion Tuning (All Platforms)
+- **Steadier Relay Congestion Control**: Added relay slow-start bitrate ramp-up, real-time RTT-aware bitrate backoff, a 3rd congestion backoff tier, and a 3-second recovery IDR cooldown to break the `stall → giant keyframe → re-stall` loop under 5G and weak-network jitter (LAN and P2P direct links remain full-speed and unaffected).
+- **Tighter QUIC Queue Buffers**: Tightened WAN/Relay QUIC `send_window` (`192 KB`), `stream_receive_window` (`384 KB`), and per-frame stall timeouts (`1.0s` P-frame / `2.0s` IDR) to cut bufferbloat latency and keep dragging and scrolling responsive.
+
+#### 🖱️ Fix macOS Remote Click Latency
+- **Skip Transparent System Overlay Occlusion**: Filtered transparent macOS system overlays (`Notification Center`, `Window Server`, `Control Center`, and full-screen `Dock` layers) out of `topmostWindowAtPoint`, eliminating ~130ms of false occlusion retries on every remote click.
+
+#### 🤖 Android Release Signing & Seamless Upgrade (#18)
+- **Official Release Signing**: Switched Android packaging from debug builds to proper Release builds signed with a dedicated RSA-4096 certificate (APK Signature Scheme v1/v2/v3), resolving missing-signature warnings on strict Android ROMs.
+- **In-Place Upgrade Preserved**: Enabled APK Signature Scheme v3 key rotation from the legacy keystore so existing users can upgrade directly without uninstalling or losing paired devices and settings.
 
 ### 简体中文
 
-#### ⚡ 移动端单焦点窗口流控、中继拥塞优化与 macOS 点击延迟修复
-- **移动端自动暂停后台隐藏窗口推流（`MultiWindowCaptureManager.swift`、`ScreenCaptureEngine.swift`、`OpenUUApp.swift`）**：
-  - 当手机/平板聚焦某个 `target_window_id` 时，macOS 被控端自动暂停其余未显示普通窗口及后台整台桌面的编码与推流（右键/下拉浮层保持实时，切换窗口时瞬间补发 IDR 关键帧），彻底消除多窗口并发抢占 5G/中继带宽导致的卡顿。
-- **中继码率拥塞控制与 QUIC 窗口进一步收紧（`ScreenCaptureEngine.swift`、`wan.rs`）**：
-  - 优化 `wan_relay` 自适应码率阶梯爬升与按 RTT（`>=120ms / 180ms / 260ms`）动态退让策略，弱网波动下更跟手。
-  - 将 WAN/中继 QUIC `send_window` 收紧至 `192 KB`（`stream_receive_window` `384 KB`），在 50ms 直连仍可稳定跑满 30+ Mbps 的同时，显著降低中继排队膨胀延迟。
-- **消除 macOS 每次点击 ~130ms 遮挡误判卡顿（`InputInjector.swift`）**：
-  - 在 `topmostWindowAtPoint` 中过滤 `Notification Center`、`Window Server`、`Control Center` 及全屏 `Dock`（`layer >= 20`）透明系统层，避免每次远程点击都触发无效置顶与等待。
-- **多端 Beta 完整构建**：
-  - 同步包含 macOS Apple Silicon (`arm64`) 与 Intel (`x86_64`) 双架构 DMG、Android 正式签名 APK（含 v3 密钥轮换，#18）及 iOS 未签名 IPA。
+#### ⚡ 移动端单焦点窗口流控（macOS & Windows 被控端）
+- **自动暂停后台隐藏窗口推流**：手机或平板聚焦当前窗口时，macOS 与 Windows 被控端会自动暂停其余后台隐藏窗口及整台桌面的编码与传输（右键菜单、下拉浮层等保持实时，切换窗口时瞬间补发关键帧），彻底消除多窗口并发抢占带宽导致的卡顿，并降低被控端编解码占用与手机流量消耗。
 
----
+#### 🚀 中继弱网流畅度与抗拥塞优化（全平台）
+- **更稳的中继拥塞控制**：为中继模式新增开局码率软启动爬升、按实时 RTT 自动阶梯降码率、3 档拥塞退让以及 3 秒恢复关键帧冷却机制，有效打破 5G / 弱网抖动下「卡顿 → 强发大关键帧 → 再次拥堵」的循环（局域网与 P2P 直连高码率不受影响）。
+- **收紧 QUIC 排队缓冲**：优化 WAN/中继 QUIC 发送与流接收窗口（`192 KB` / `384 KB`）及单帧卡顿超时（`1.0s` P 帧 / `2.0s` IDR），大幅压低弱网下的缓冲膨胀延迟，拖动与滚动更跟手。
 
-## [v0.9.7-exp.3] - 2026-12-08 (Beta)
+#### 🖱️ 修复 macOS 远程点击延迟
+- **消除透明系统层遮挡误判**：在 macOS 输入注入中过滤 `Notification Center`、`Window Server`、`Control Center` 及全屏 `Dock` 透明系统层，消除每次远程点击约 130ms 的无效置顶等待。
 
-### English
-
-#### 🚀 Relay Slow-Start Ramp-Up, Anti-IDR Storm & Bounded QUIC Buffers
-- **macOS Host Relay Slow-Start & IDR Cooldown (`ScreenCaptureEngine.swift`)**:
-  - Added a 3.5-second soft-start bitrate ramp-up (`750 Kbps` @ 0–1.5s → `1.3 Mbps` @ 1.5–3.5s → normal relay target) with tightened `DataRateLimits` burst caps (`1.15×` during slow-start, `1.25×` steady-state on `wan_relay` vs `1.6×` on LAN/Direct) so initial keyframes no longer blow up a freshly woken 5G/TCP relay congestion window (`cwnd`).
-  - Added a coalesced 3-second cooldown for congestion-triggered recovery IDRs and a 3rd congestion step (`0.42×` bitrate, 10s decay on `wan_relay`) to break the `stall → reset → giant IDR → stall` loop under cellular jitter.
-- **Tighter WAN/Relay QUIC Buffers & Stall Timeout (`wan.rs`, `transport.rs`)**:
-  - Bounded `iroh` QUIC `send_window` to `384 KB` (`stream_receive_window` `512 KB`, `receive_window` `1.5 MB`), cutting worst-case relay bufferbloat by 62.5% while preserving >60 Mbps throughput on 50ms direct WAN links.
-  - Tightened `wan_relay` per-frame `write_all` stall timeouts from `2.5s / 4.0s` to `1.0s` (P-frame) / `2.0s` (IDR).
-- **Multi-Platform Beta Build**:
-  - Includes Apple Silicon (`arm64`) + Intel (`x86_64`) macOS DMGs, Android Release-signed APK (with v3 key rotation from `v0.9.7-exp.1`, #18), and iOS unsigned IPA.
-
-### 简体中文
-
-#### 🚀 中继开局码率软启动、防 IDR 风暴与 QUIC 缓冲区收紧
-- **macOS 被控端中继软启动与 IDR 冷却（`ScreenCaptureEngine.swift`）**：
-  - 为 `wan_relay` 推流新增 3.5 秒无感码率软启动（0~1.5s 限速 `750 Kbps` → 1.5~3.5s 升至 `1.3 Mbps` → 3.5s 后恢复正常中继码率），并收紧中继模式 `DataRateLimits` 突发倍率（软启动期 `1.15×`、稳态 `1.25×`，原为 `1.6×`），避免刚连上时首帧大关键帧直接砸穿 5G/TCP 慢启动窗口。
-  - 为拥塞恢复 IDR 增加 **3 秒合并冷却**，并在中继模式新增第 3 档拥塞降码率（`0.42×`，10 秒恢复冷却），彻底打破弱网抖动下「卡顿 → 掐流 → 强发超大 IDR → 再次堵死」的恶性循环。
-- **收紧 WAN/中继 QUIC 发送窗口与卡顿超时（`wan.rs`、`transport.rs`）**：
-  - 将 `iroh` QUIC `send_window` 从 `1 MB` 收紧至 `384 KB`（`stream_receive_window` `512 KB`、`receive_window` `1.5 MB`），在 50ms 直连仍可跑满 60+ Mbps 的同时，将中继最坏积压延迟降低 62.5%。
-  - 将 `wan_relay` 下的单帧 `write_all` 卡顿超时从 `2.5s / 4.0s` 收紧至 **`1.0s`（P 帧）/ `2.0s`（IDR）**。
-- **多端 Beta 完整构建**：
-  - 同步包含 macOS Apple Silicon (`arm64`) 与 Intel (`x86_64`) 双架构 DMG、Android 正式签名 APK（包含 `v0.9.7-exp.1` 的 #18 正式签名与 v3 密钥轮换）及 iOS 未签名 IPA。
-
----
-
-## [v0.9.7-exp.1] - 2026-12-08 (Beta — Android Only)
-
-### English
-
-#### 🤖 Android Release Signing & Seamless Upgrade via APK v3 Key Rotation (#18)
-- **Official Release Build & Signing (`scripts/build-android.sh`, `OpenUUPrivServer.kt`)**:
-  - Switched Android release packaging from `assembleDebug` (`CN=Android Debug`, `isDebuggable=true`) to `assembleRelease` (`isDebuggable=false`), aligned with `zipalign -p 4`, and signed with a dedicated RSA-4096 Release certificate (`CN=OpenUU, O=onekb, C=CN`) using APK Signature Scheme v1/v2/v3.
-  - Enabled APK Signature Scheme v3 key rotation (`--rotation-min-sdk-version 28 --lineage`) from the legacy debug keystore so existing users on Android 9+ (and Android 8.x via v2 fallback) can upgrade in-place without uninstalling or losing paired devices/settings.
-  - Added `@SuppressLint("BlockedPrivateApi")` to the privileged ADB `app_process` helper (`setDisplayIdMethod` in `OpenUUPrivServer.kt`) so `lintVitalRelease` passes cleanly.
-- **Note**: This Beta pre-release only includes the Android APK (`OpenUU-v0.9.7-exp.1-Android-arm64.apk`) for verifying #18.
-
-### 简体中文
-
-#### 🤖 Android 正式 Release 签名与 v3 密钥轮换无缝升级（#18）
-- **切换为正式 Release 构建与签名（`scripts/build-android.sh`、`OpenUUPrivServer.kt`）**：
-  - 将 Android 发包流程由 `assembleDebug`（`CN=Android Debug`、`isDebuggable=true`）切换为 `assembleRelease`（移除调试标记），并在 `zipalign -p 4` 对齐后使用独立 RSA-4096 正式发布证书（`CN=OpenUU, O=onekb, C=CN`）进行 APK Signature Scheme v1/v2/v3 签名，解决部分机型安装时提示缺少正式签名的问题。
-  - 通过 APK Signature Scheme v3 密钥轮换链（`--rotation-min-sdk-version 28 --lineage`）衔接旧版签名，**已安装旧版的用户可直接覆盖升级，无需卸载重装，本地配对记录和设置完整保留**。
-  - 为 `OpenUUPrivServer.kt` 中用于 ADB `app_process` 提权的 `setDisplayId` 反射调用补充 `@SuppressLint("BlockedPrivateApi")`，确保 `lintVitalRelease` 检查通过。
-- **说明**：本 Beta 预发布版仅包含 Android 安装包（`OpenUU-v0.9.7-exp.1-Android-arm64.apk`），用于验证 #18 修复效果。
+#### 🤖 Android 正式 Release 签名与无感升级（#18）
+- **正式发布签名**：Android 安装包由调试构建切换为正式 Release 构建并启用独立 RSA-4096 签名（v1/v2/v3），解决部分机型安装时提示缺少正式签名的问题。
+- **支持直接覆盖升级**：通过 APK v3 密钥轮换机制平滑衔接旧版签名，**已安装旧版的用户可直接覆盖安装，无需卸载重装**，原有配对设备与设置完整保留。
 
 ---
 
