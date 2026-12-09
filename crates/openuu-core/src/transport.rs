@@ -2007,7 +2007,14 @@ fn spawn_session_loops(
                     }
                 }
                 if let Some(s) = video_streams.get_mut(&win_id) {
-                    let write_timeout = if is_idr {
+                    let is_relay = backend_video_tx.link_telemetry().mode == LinkMode::WanRelay;
+                    let write_timeout = if is_relay {
+                        if is_idr {
+                            Duration::from_millis(2000)
+                        } else {
+                            Duration::from_millis(1000)
+                        }
+                    } else if is_idr {
                         Duration::from_millis(4000)
                     } else {
                         Duration::from_millis(2500)

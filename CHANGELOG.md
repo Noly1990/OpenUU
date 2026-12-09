@@ -4,6 +4,34 @@ This file tracks key updates for each OpenUU release and stays in sync with GitH
 
 本文件记录 OpenUU 各版本的核心更新内容，并与 GitHub Releases 发布说明保持同步。自 `v0.7.15` 起，所有发布说明均同步提供**英文**与**简体中文**版本。
 
+## [v0.9.7-exp.2] - 2026-12-08 (Beta)
+
+### English
+
+#### 🚀 Relay Slow-Start Ramp-Up, Anti-IDR Storm & Bounded QUIC Buffers
+- **macOS Host Relay Slow-Start & IDR Cooldown (`ScreenCaptureEngine.swift`)**:
+  - Added a 3.5-second soft-start bitrate ramp-up (`750 Kbps` @ 0–1.5s → `1.3 Mbps` @ 1.5–3.5s → normal relay target) with tightened `DataRateLimits` burst caps (`1.15×` during slow-start, `1.25×` steady-state on `wan_relay` vs `1.6×` on LAN/Direct) so initial keyframes no longer blow up a freshly woken 5G/TCP relay congestion window (`cwnd`).
+  - Added a coalesced 3-second cooldown for congestion-triggered recovery IDRs and a 3rd congestion step (`0.42×` bitrate, 10s decay on `wan_relay`) to break the `stall → reset → giant IDR → stall` loop under cellular jitter.
+- **Tighter WAN/Relay QUIC Buffers & Stall Timeout (`wan.rs`, `transport.rs`)**:
+  - Bounded `iroh` QUIC `send_window` to `384 KB` (`stream_receive_window` `512 KB`, `receive_window` `1.5 MB`), cutting worst-case relay bufferbloat by 62.5% while preserving >60 Mbps throughput on 50ms direct WAN links.
+  - Tightened `wan_relay` per-frame `write_all` stall timeouts from `2.5s / 4.0s` to `1.0s` (P-frame) / `2.0s` (IDR).
+- **Multi-Platform Beta Build**:
+  - Includes Apple Silicon (`arm64`) + Intel (`x86_64`) macOS DMGs, Android Release-signed APK (with v3 key rotation from `v0.9.7-exp.1`, #18), and iOS unsigned IPA.
+
+### 简体中文
+
+#### 🚀 中继开局码率软启动、防 IDR 风暴与 QUIC 缓冲区收紧
+- **macOS 被控端中继软启动与 IDR 冷却（`ScreenCaptureEngine.swift`）**：
+  - 为 `wan_relay` 推流新增 3.5 秒无感码率软启动（0~1.5s 限速 `750 Kbps` → 1.5~3.5s 升至 `1.3 Mbps` → 3.5s 后恢复正常中继码率），并收紧中继模式 `DataRateLimits` 突发倍率（软启动期 `1.15×`、稳态 `1.25×`，原为 `1.6×`），避免刚连上时首帧大关键帧直接砸穿 5G/TCP 慢启动窗口。
+  - 为拥塞恢复 IDR 增加 **3 秒合并冷却**，并在中继模式新增第 3 档拥塞降码率（`0.42×`，10 秒恢复冷却），彻底打破弱网抖动下「卡顿 → 掐流 → 强发超大 IDR → 再次堵死」的恶性循环。
+- **收紧 WAN/中继 QUIC 发送窗口与卡顿超时（`wan.rs`、`transport.rs`）**：
+  - 将 `iroh` QUIC `send_window` 从 `1 MB` 收紧至 `384 KB`（`stream_receive_window` `512 KB`、`receive_window` `1.5 MB`），在 50ms 直连仍可跑满 60+ Mbps 的同时，将中继最坏积压延迟降低 62.5%。
+  - 将 `wan_relay` 下的单帧 `write_all` 卡顿超时从 `2.5s / 4.0s` 收紧至 **`1.0s`（P 帧）/ `2.0s`（IDR）**。
+- **多端 Beta 完整构建**：
+  - 同步包含 macOS Apple Silicon (`arm64`) 与 Intel (`x86_64`) 双架构 DMG、Android 正式签名 APK（包含 `v0.9.7-exp.1` 的 #18 正式签名与 v3 密钥轮换）及 iOS 未签名 IPA。
+
+---
+
 ## [v0.9.7-exp.1] - 2026-12-08 (Beta — Android Only)
 
 ### English

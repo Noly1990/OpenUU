@@ -73,6 +73,10 @@ final class ScreenCaptureEngine: NSObject, SCStreamOutput, @unchecked Sendable {
     var clientQuality: ClientStreamQualityConfig = .default
     private var congestionLevel: Int = 0
     private var congestionDecayWorkItem: DispatchWorkItem?
+    private var relayRampCapBps: Int?
+    private var relayRampWorkItem: DispatchWorkItem?
+    private var lastCongestionKeyframeTime: CFTimeInterval = 0
+    private var deferredCongestionKeyframeWorkItem: DispatchWorkItem?
     private var activeEncoderUsingHEVC: Bool = false
     private var pixelCropRect: (x: Int, y: Int, w: Int, h: Int)?
     private var croppedPixelBuffer: CVPixelBuffer?
@@ -258,6 +262,7 @@ final class ScreenCaptureEngine: NSObject, SCStreamOutput, @unchecked Sendable {
         let (encW, encH) = effectiveEncodeDimensions(for: window.frame.size)
         self.expectedCaptureWidth = encW
         self.expectedCaptureHeight = encH
+        beginRelaySlowStartIfNeeded()
         try activateEncoder(width: Int32(encW), height: Int32(encH), fps: fps)
 
         let effFPS = effectiveTargetFPS(baseFPS: fps)
@@ -384,6 +389,7 @@ final class ScreenCaptureEngine: NSObject, SCStreamOutput, @unchecked Sendable {
         let (encW, encH) = effectiveEncodeDimensions(for: logicalSize)
         self.expectedCaptureWidth = encW
         self.expectedCaptureHeight = encH
+        beginRelaySlowStartIfNeeded()
         try activateEncoder(width: Int32(encW), height: Int32(encH), fps: fps)
 
         let effFPS = effectiveTargetFPS(baseFPS: fps)
@@ -508,10 +514,40 @@ final class ScreenCaptureEngine: NSObject, SCStreamOutput, @unchecked Sendable {
         }
     }
 
+    private func beginRelaySlowStartIfNeeded() {
+        relayRampWorkItem?.cancel()
+        relayRampWorkItem = nil
+        guard networkTier == .wanRelay && !isFloatingPopover else {
+            relayRampCapBps = nil
+            return
+        }
+        // Gentle TCP slow-start ramp-up for relay sessions so the initial IDR + first frames
+        // do not blow up a freshly woken 5G/TCP congestion window.
+        relayRampCapBps = 750_000
+        let stage1 = DispatchWorkItem { [weak self] in
+            guard let self, self.networkTier == .wanRelay else { return }
+            if self.congestionLevel == 0 {
+                self.relayRampCapBps = 1_300_000
+                self.reconcileLiveStreamParameters()
+            }
+            let stage2 = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.relayRampCapBps = nil
+                self.relayRampWorkItem = nil
+                self.reconcileLiveStreamParameters()
+            }
+            self.relayRampWorkItem = stage2
+            self.captureQueue.asyncAfter(deadline: .now() + .milliseconds(2000), execute: stage2)
+        }
+        relayRampWorkItem = stage1
+        captureQueue.asyncAfter(deadline: .now() + .milliseconds(1500), execute: stage1)
+    }
+
     func handleCongestion() {
         captureQueue.async { [weak self] in
             guard let self else { return }
-            if !self.isFloatingPopover && self.congestionLevel < 2 {
+            let maxLevel = self.networkTier == .wanRelay ? 3 : 2
+            if !self.isFloatingPopover && self.congestionLevel < maxLevel {
                 self.congestionLevel += 1
                 self.reconcileLiveStreamParameters()
             }
@@ -522,8 +558,33 @@ final class ScreenCaptureEngine: NSObject, SCStreamOutput, @unchecked Sendable {
                 self.reconcileLiveStreamParameters()
             }
             self.congestionDecayWorkItem = decayItem
-            self.captureQueue.asyncAfter(deadline: .now() + .seconds(8), execute: decayItem)
-            self.requestKeyframeOnQueue()
+            let decayDelay: DispatchTimeInterval = self.networkTier == .wanRelay ? .seconds(10) : .seconds(8)
+            self.captureQueue.asyncAfter(deadline: .now() + decayDelay, execute: decayItem)
+
+            if self.networkTier == .wanRelay {
+                // Coalesce recovery IDRs on TCP relay (at most 1 per 3s) to prevent IDR storms
+                // from repeatedly saturating a collapsed TCP cwnd while never stranding the decoder.
+                let now = CFAbsoluteTimeGetCurrent()
+                let elapsed = now - self.lastCongestionKeyframeTime
+                if elapsed >= 3.0 {
+                    self.deferredCongestionKeyframeWorkItem?.cancel()
+                    self.deferredCongestionKeyframeWorkItem = nil
+                    self.lastCongestionKeyframeTime = now
+                    self.requestKeyframeOnQueue()
+                } else if self.deferredCongestionKeyframeWorkItem == nil {
+                    let delayMs = max(200, Int(((3.0 - elapsed) * 1000.0).rounded()))
+                    let deferred = DispatchWorkItem { [weak self] in
+                        guard let self else { return }
+                        self.deferredCongestionKeyframeWorkItem = nil
+                        self.lastCongestionKeyframeTime = CFAbsoluteTimeGetCurrent()
+                        self.requestKeyframeOnQueue()
+                    }
+                    self.deferredCongestionKeyframeWorkItem = deferred
+                    self.captureQueue.asyncAfter(deadline: .now() + .milliseconds(delayMs), execute: deferred)
+                }
+            } else {
+                self.requestKeyframeOnQueue()
+            }
         }
     }
 
@@ -587,7 +648,12 @@ final class ScreenCaptureEngine: NSObject, SCStreamOutput, @unchecked Sendable {
 
     private func applyDynamicBitrateProperties(session: VTCompressionSession, width: Int32, height: Int32, fps: Int) {
         let targetBitrate = computeTargetBitrate(width: width, height: height, fps: fps)
-        let peakBytesPerSec = max(60_000, Int(Double(targetBitrate) / 8.0 * 1.6))
+        let burstMultiplier: Double = if networkTier == .wanRelay {
+            relayRampCapBps != nil ? 1.15 : 1.25
+        } else {
+            1.6
+        }
+        let peakBytesPerSec = max(50_000, Int(Double(targetBitrate) / 8.0 * burstMultiplier))
         let dataRateLimits = [peakBytesPerSec as CFNumber, 1 as CFNumber] as CFArray
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: fps as CFNumber)
         VTSessionSetProperty(session, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: (fps * 60) as CFNumber)
@@ -641,8 +707,14 @@ final class ScreenCaptureEngine: NSObject, SCStreamOutput, @unchecked Sendable {
 
         if congestionLevel == 1 {
             bps = Int(Double(bps) * 0.78)
-        } else if congestionLevel >= 2 {
+        } else if congestionLevel == 2 {
             bps = Int(Double(bps) * 0.58)
+        } else if congestionLevel >= 3 {
+            bps = Int(Double(bps) * 0.42)
+        }
+
+        if let rampCap = relayRampCapBps, networkTier == .wanRelay {
+            bps = min(bps, rampCap)
         }
 
         if clientQuality.maxBitrateKbps > 0 {
@@ -740,6 +812,12 @@ final class ScreenCaptureEngine: NSObject, SCStreamOutput, @unchecked Sendable {
         captureQueue.sync {
             self.congestionDecayWorkItem?.cancel()
             self.congestionDecayWorkItem = nil
+            self.relayRampWorkItem?.cancel()
+            self.relayRampWorkItem = nil
+            self.relayRampCapBps = nil
+            self.deferredCongestionKeyframeWorkItem?.cancel()
+            self.deferredCongestionKeyframeWorkItem = nil
+            self.lastCongestionKeyframeTime = 0
             self.congestionLevel = 0
             self.idleRefineWorkItem?.cancel()
             self.idleRefineWorkItem = nil
