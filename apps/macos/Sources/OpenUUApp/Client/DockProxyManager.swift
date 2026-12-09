@@ -560,6 +560,7 @@ final class DockProxyRunner: NSObject, NSApplicationDelegate {
     private var locallyClosedWindows: Set<UInt32> = []
     private var showDebugHUD = false
     private var isAudioMuted = false
+    private var remoteHostOS: String = ""
     private var isTerminatingProgrammatically = false
     private var parentWatchTimer: Timer?
     private var hasLaunched = false
@@ -851,6 +852,14 @@ final class DockProxyRunner: NSObject, NSApplicationDelegate {
                 fastVideoRouter.setWanJitterMode(wan)
             }
 
+        case .setRemoteHostOS:
+            if let os = msg.stringValue {
+                remoteHostOS = os
+                for ctrl in proxyWindows.values {
+                    ctrl.setRemoteHostOS(os)
+                }
+            }
+
         case .setLanguage:
             if let langRaw = msg.stringValue {
                 AppLanguageManager.shared.applyExternalLanguage(langRaw)
@@ -990,6 +999,7 @@ final class DockProxyRunner: NSObject, NSApplicationDelegate {
         }
         controller.setDebugHUDVisible(showDebugHUD)
         controller.setAudioMuted(isAudioMuted)
+        controller.setRemoteHostOS(remoteHostOS)
         controller.onToggleAudioMute = { [weak self] in
             self?.ipcClient.sendControl(ProxyToParentControl(kind: .toggleAudioMute))
         }

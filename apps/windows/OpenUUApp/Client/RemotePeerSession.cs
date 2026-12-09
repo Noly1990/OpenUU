@@ -159,6 +159,7 @@ public sealed class RemotePeerSession : ObservableBase, IDisposable
     }
 
     private bool _remoteIsMacOs = true;
+    private string _remoteHostOs = "";
     private bool _mapCtrlToMacCommandPref = true;
     public bool MapCtrlToMacCommandPref
     {
@@ -395,6 +396,18 @@ public sealed class RemotePeerSession : ObservableBase, IDisposable
                         uint rtt = evt.RttMs ?? 0;
                         _lastLinkTier = tier;
                         _lastLinkRttMs = rtt;
+                        if (!string.IsNullOrWhiteSpace(evt.PeerOs))
+                        {
+                            string osNorm = evt.PeerOs.Trim().ToLowerInvariant();
+                            if (!string.Equals(_remoteHostOs, osNorm, StringComparison.Ordinal))
+                            {
+                                _remoteHostOs = osNorm;
+                                _remoteIsMacOs = !string.Equals(osNorm, "windows", StringComparison.Ordinal);
+                                SyncCtrlMappingOnWindows();
+                                foreach (var win in _proxyWindows.Values)
+                                    win.SetRemoteHostOs(_remoteHostOs);
+                            }
+                        }
                         VideoRouter.SetWanJitterMode(tier != StreamNetworkTier.Lan);
                         LinkBadge = rtt > 0 ? $"{tier.GetLabel()} · {rtt}ms" : tier.GetLabel();
                         OnStateMutated?.Invoke();
@@ -808,6 +821,7 @@ public sealed class RemotePeerSession : ObservableBase, IDisposable
 
         pw.SetDebugHudVisible(_showDebugHud);
         pw.SetAudioMuted(_isAudioMuted);
+        pw.SetRemoteHostOs(_remoteHostOs);
         pw.OnToggleAudioMute = () => IsAudioMuted = !IsAudioMuted;
         if (_windowToBundleId.TryGetValue(windowId, out var badgeBid) &&
             _latestBadges.TryGetValue(badgeBid, out var badgeText) &&

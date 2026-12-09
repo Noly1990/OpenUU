@@ -21,6 +21,17 @@ final class RemoteProxyNSWindow: NSWindow {
     }
 }
 
+enum WindowsQuickKeyAction: Int {
+    case ctrlAltDel = 1
+    case taskManager = 2
+    case altTab = 3
+    case altF4 = 4
+    case winD = 5
+    case winR = 6
+    case copy = 7
+    case paste = 8
+}
+
 /// Native macOS proxy window that renders the remote app like a local Coherence window,
 /// forwarding mouse/scroll/keyboard events and supporting native local Chinese IME input.
 @MainActor
@@ -62,6 +73,7 @@ final class ProxyWindowController: NSWindowController, NSWindowDelegate {
     private var detachedBarView: HoverTitlebarView?
     private var currentTitle: String = ""
     private var currentAudioMuted = false
+    private var currentRemoteHostOS: String = ""
     private var isClosingProgrammatically = false
     private var isLiveResizing = false
     private var isApplyingProgrammaticFrame = false
@@ -122,6 +134,9 @@ final class ProxyWindowController: NSWindowController, NSWindowDelegate {
         interactiveView.onToggleShortcutCapture = { [weak self] in
             self?.toggleSystemShortcutCapture()
         }
+        interactiveView.onSendWindowsQuickKey = { [weak self] action in
+            self?.sendWindowsQuickKey(action)
+        }
     }
 
     func updateWindowTitle(_ title: String) {
@@ -159,6 +174,7 @@ final class ProxyWindowController: NSWindowController, NSWindowDelegate {
             barView.setTitle(currentTitle)
             barView.setAudioMuted(currentAudioMuted)
             barView.setFullDesktopMode(currentWindowID == MultiWindowCaptureManager.fullDesktopWindowID)
+            barView.setRemoteHostOS(currentRemoteHostOS)
             barView.setSystemShortcutCapture(
                 enabled: isSystemShortcutCaptureEnabled,
                 active: systemShortcutTap?.isRunning == true,
@@ -182,6 +198,9 @@ final class ProxyWindowController: NSWindowController, NSWindowDelegate {
             }
             barView.onToggleShortcutCaptureClicked = { [weak self] in
                 self?.toggleSystemShortcutCapture()
+            }
+            barView.onSendWindowsQuickKey = { [weak self] action in
+                self?.sendWindowsQuickKey(action)
             }
 
             let panel = NSPanel(
@@ -617,6 +636,57 @@ final class ProxyWindowController: NSWindowController, NSWindowDelegate {
         detachedBarView?.setAudioMuted(muted)
     }
 
+    func setRemoteHostOS(_ os: String) {
+        let normalized = os.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        currentRemoteHostOS = normalized
+        interactiveView.setRemoteHostOS(normalized)
+        detachedBarView?.setRemoteHostOS(normalized)
+    }
+
+    private func sendWindowsQuickKey(_ action: WindowsQuickKeyAction) {
+        let winID = currentWindowID
+        guard winID != 0 else { return }
+        switch action {
+        case .ctrlAltDel:
+            // Forward Delete (117) + Ctrl (2) | Alt (4) -> triggers Windows Host Session 0 SendSAS(FALSE)
+            bridge.sendKey(windowID: winID, keyCode: 117, isDown: true, isRepeat: false, modifiers: 2 | 4)
+            bridge.sendKey(windowID: winID, keyCode: 117, isDown: false, isRepeat: false, modifiers: 2 | 4)
+        case .taskManager:
+            // Ctrl (2) + Shift (1) + Esc (53)
+            bridge.sendKey(windowID: winID, keyCode: 53, isDown: true, isRepeat: false, modifiers: 2 | 1)
+            bridge.sendKey(windowID: winID, keyCode: 53, isDown: false, isRepeat: false, modifiers: 2 | 1)
+        case .altTab:
+            // Alt (4) + Tab (48)
+            bridge.sendKey(windowID: winID, keyCode: 48, isDown: true, isRepeat: false, modifiers: 4)
+            bridge.sendKey(windowID: winID, keyCode: 48, isDown: false, isRepeat: false, modifiers: 4)
+        case .altF4:
+            // Alt (4) + F4 (118)
+            bridge.sendKey(windowID: winID, keyCode: 118, isDown: true, isRepeat: false, modifiers: 4)
+            bridge.sendKey(windowID: winID, keyCode: 118, isDown: false, isRepeat: false, modifiers: 4)
+        case .winD:
+            // LWin (55) + D (2)
+            bridge.sendKey(windowID: winID, keyCode: 55, isDown: true, isRepeat: false, modifiers: 0)
+            bridge.sendKey(windowID: winID, keyCode: 2, isDown: true, isRepeat: false, modifiers: 0)
+            bridge.sendKey(windowID: winID, keyCode: 2, isDown: false, isRepeat: false, modifiers: 0)
+            bridge.sendKey(windowID: winID, keyCode: 55, isDown: false, isRepeat: false, modifiers: 0)
+        case .winR:
+            // LWin (55) + R (15)
+            bridge.sendKey(windowID: winID, keyCode: 55, isDown: true, isRepeat: false, modifiers: 0)
+            bridge.sendKey(windowID: winID, keyCode: 15, isDown: true, isRepeat: false, modifiers: 0)
+            bridge.sendKey(windowID: winID, keyCode: 15, isDown: false, isRepeat: false, modifiers: 0)
+            bridge.sendKey(windowID: winID, keyCode: 55, isDown: false, isRepeat: false, modifiers: 0)
+        case .copy:
+            // Ctrl (2) + C (8)
+            bridge.sendKey(windowID: winID, keyCode: 8, isDown: true, isRepeat: false, modifiers: 2)
+            bridge.sendKey(windowID: winID, keyCode: 8, isDown: false, isRepeat: false, modifiers: 2)
+        case .paste:
+            // Flush local clipboard first, then Ctrl (2) + V (9)
+            onBeforePasteShortcut?()
+            bridge.sendKey(windowID: winID, keyCode: 9, isDown: true, isRepeat: false, modifiers: 2)
+            bridge.sendKey(windowID: winID, keyCode: 9, isDown: false, isRepeat: false, modifiers: 2)
+        }
+    }
+
     func deliverDragOutItems(_ items: [DragOutItemDescriptor]) -> Bool {
         interactiveView.deliverDragOutItems(items)
     }
@@ -631,6 +701,7 @@ final class ProxyInteractiveView: NSView, @preconcurrency NSTextInputClient, NSD
     var onToggleAudioMute: (() -> Void)?
     var onToggleDockBar: (() -> Void)?
     var onToggleShortcutCapture: (() -> Void)?
+    var onSendWindowsQuickKey: ((WindowsQuickKeyAction) -> Void)?
     var isHoverBarSuppressed: Bool = false {
         didSet {
             if isHoverBarSuppressed {
@@ -731,6 +802,9 @@ final class ProxyInteractiveView: NSView, @preconcurrency NSTextInputClient, NSD
         hoverBar.onToggleShortcutCaptureClicked = { [weak self] in
             self?.onToggleShortcutCapture?()
         }
+        hoverBar.onSendWindowsQuickKey = { [weak self] action in
+            self?.onSendWindowsQuickKey?(action)
+        }
         addSubview(hoverBar)
     }
 
@@ -740,6 +814,10 @@ final class ProxyInteractiveView: NSView, @preconcurrency NSTextInputClient, NSD
 
     func setAudioMuted(_ muted: Bool) {
         hoverBar.setAudioMuted(muted)
+    }
+
+    func setRemoteHostOS(_ os: String) {
+        hoverBar.setRemoteHostOS(os)
     }
 
     func setSystemShortcutCapture(enabled: Bool, active: Bool, needsPermission: Bool) {
@@ -1330,6 +1408,7 @@ final class ProxyInteractiveView: NSView, @preconcurrency NSTextInputClient, NSD
 private final class HoverTitlebarView: NSVisualEffectView {
     private let titleLabel = NSTextField(labelWithString: "")
     private let closeRemoteButton = NSButton()
+    private let windowsKeysButton = NSButton()
     private let shortcutCaptureButton = NSButton()
     private let dockToggleButton = NSButton()
     private let muteButton = NSButton()
@@ -1340,6 +1419,7 @@ private final class HoverTitlebarView: NSVisualEffectView {
     var onMuteClicked: (() -> Void)?
     var onToggleDockClicked: (() -> Void)?
     var onToggleShortcutCaptureClicked: (() -> Void)?
+    var onSendWindowsQuickKey: ((WindowsQuickKeyAction) -> Void)?
 
     init() {
         super.init(frame: .zero)
@@ -1367,6 +1447,22 @@ private final class HoverTitlebarView: NSVisualEffectView {
         closeRemoteButton.target = self
         closeRemoteButton.action = #selector(handleCloseRemote)
         addSubview(closeRemoteButton)
+
+        windowsKeysButton.bezelStyle = .inline
+        windowsKeysButton.isBordered = false
+        windowsKeysButton.imagePosition = .imageLeading
+        windowsKeysButton.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
+        windowsKeysButton.contentTintColor = .labelColor
+        windowsKeysButton.wantsLayer = true
+        windowsKeysButton.layer?.cornerRadius = 7
+        windowsKeysButton.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.11).cgColor
+        windowsKeysButton.layer?.borderWidth = 0.5
+        windowsKeysButton.layer?.borderColor = NSColor.white.withAlphaComponent(0.16).cgColor
+        windowsKeysButton.refusesFirstResponder = true
+        windowsKeysButton.isHidden = true
+        windowsKeysButton.target = self
+        windowsKeysButton.action = #selector(handleWindowsKeysMenu)
+        addSubview(windowsKeysButton)
 
         shortcutCaptureButton.bezelStyle = .inline
         shortcutCaptureButton.isBordered = false
@@ -1414,6 +1510,7 @@ private final class HoverTitlebarView: NSVisualEffectView {
 
     private var currentMuted = false
     private var currentIsDesktop = false
+    private var currentRemoteHostOS = ""
     private var currentDetached = false
     private var currentShortcutEnabled = true
     private var currentShortcutActive = false
@@ -1423,6 +1520,10 @@ private final class HoverTitlebarView: NSVisualEffectView {
         closeRemoteButton.title = L10n.t("proxy.close_remote")
         closeRemoteButton.image = NSImage(systemSymbolName: "rectangle.badge.xmark", accessibilityDescription: L10n.t("proxy.close_remote_a11y"))
         closeRemoteButton.toolTip = L10n.t("proxy.close_remote_tip")
+        let keysCfg = NSImage.SymbolConfiguration(pointSize: 10, weight: .medium)
+        windowsKeysButton.title = " " + L10n.t("proxy.win_keys_btn") + " ▾"
+        windowsKeysButton.image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: L10n.t("proxy.win_keys_a11y"))?.withSymbolConfiguration(keysCfg)
+        windowsKeysButton.toolTip = L10n.t("proxy.win_keys_tip")
         closeButton.image = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: L10n.t("proxy.close_stream_a11y"))
         setDetached(currentDetached)
         setAudioMuted(currentMuted)
@@ -1479,9 +1580,16 @@ private final class HoverTitlebarView: NSVisualEffectView {
         }
     }
 
+    func setRemoteHostOS(_ os: String) {
+        currentRemoteHostOS = os
+        windowsKeysButton.isHidden = !(currentIsDesktop && currentRemoteHostOS == "windows")
+        needsLayout = true
+    }
+
     func setFullDesktopMode(_ isDesktop: Bool) {
         currentIsDesktop = isDesktop
         closeRemoteButton.isHidden = isDesktop
+        windowsKeysButton.isHidden = !(isDesktop && currentRemoteHostOS == "windows")
         shortcutCaptureButton.isHidden = !isDesktop
         closeButton.title = isDesktop ? L10n.t("proxy.exit_remote") : L10n.t("proxy.close_stream")
         closeButton.toolTip = isDesktop
@@ -1493,7 +1601,14 @@ private final class HoverTitlebarView: NSVisualEffectView {
 
     override func layout() {
         super.layout()
-        let leftBtnW: CGFloat = closeRemoteButton.isHidden ? 0 : max(74, ceil(closeRemoteButton.fittingSize.width) + 6)
+        let leftBtnW: CGFloat
+        if !closeRemoteButton.isHidden {
+            leftBtnW = max(74, ceil(closeRemoteButton.fittingSize.width) + 6)
+        } else if !windowsKeysButton.isHidden {
+            leftBtnW = max(62, ceil(windowsKeysButton.fittingSize.width) + 12)
+        } else {
+            leftBtnW = 0
+        }
         let shortcutBtnW: CGFloat = shortcutCaptureButton.isHidden ? 0 : 24
         let dockBtnW: CGFloat = 24
         let muteBtnW: CGFloat = 24
@@ -1501,6 +1616,8 @@ private final class HoverTitlebarView: NSVisualEffectView {
         let btnH: CGFloat = 20
         if !closeRemoteButton.isHidden {
             closeRemoteButton.frame = NSRect(x: 8, y: (bounds.height - btnH) / 2, width: leftBtnW, height: btnH)
+        } else if !windowsKeysButton.isHidden {
+            windowsKeysButton.frame = NSRect(x: 8, y: (bounds.height - btnH) / 2, width: leftBtnW, height: btnH)
         }
         closeButton.frame = NSRect(x: bounds.width - rightBtnW - 8, y: (bounds.height - btnH) / 2, width: rightBtnW, height: btnH)
         muteButton.frame = NSRect(x: closeButton.frame.minX - muteBtnW - 4, y: (bounds.height - btnH) / 2, width: muteBtnW, height: btnH)
@@ -1510,7 +1627,7 @@ private final class HoverTitlebarView: NSVisualEffectView {
             shortcutCaptureButton.frame = NSRect(x: dockToggleButton.frame.minX - shortcutBtnW - 2, y: (bounds.height - btnH) / 2, width: shortcutBtnW, height: btnH)
             titleEndX = shortcutCaptureButton.frame.minX - 6
         }
-        let titleStartX = closeRemoteButton.isHidden ? 12 : (leftBtnW + 14)
+        let titleStartX = leftBtnW > 0 ? (leftBtnW + 14) : 12
         titleLabel.frame = NSRect(x: titleStartX, y: (bounds.height - 15) / 2, width: max(40, titleEndX - titleStartX), height: 15)
     }
 
@@ -1557,6 +1674,37 @@ private final class HoverTitlebarView: NSVisualEffectView {
 
     @objc private func handleToggleShortcutCapture() {
         onToggleShortcutCaptureClicked?()
+    }
+
+    @objc private func handleWindowsKeysMenu() {
+        let menu = NSMenu()
+        func addItem(_ title: String, symbol: String, action: WindowsQuickKeyAction) {
+            let item = NSMenuItem(title: title, action: #selector(handleQuickKeyItem(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = action.rawValue
+            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+            menu.addItem(item)
+        }
+
+        addItem("Ctrl + Alt + Del  (\(L10n.t("proxy.win_key_cad")))", symbol: "lock.shield", action: .ctrlAltDel)
+        menu.addItem(.separator())
+        addItem("Ctrl + Shift + Esc  (\(L10n.t("proxy.win_key_taskmgr")))", symbol: "gauge.with.dots.needle.67percent", action: .taskManager)
+        addItem("Alt + Tab  (\(L10n.t("proxy.win_key_alttab")))", symbol: "rectangle.on.rectangle", action: .altTab)
+        addItem("Alt + F4  (\(L10n.t("proxy.win_key_altf4")))", symbol: "xmark.square", action: .altF4)
+        addItem("Win + D  (\(L10n.t("proxy.win_key_wind")))", symbol: "menubar.dock.rectangle", action: .winD)
+        addItem("Win + R  (\(L10n.t("proxy.win_key_winr")))", symbol: "terminal", action: .winR)
+        menu.addItem(.separator())
+        addItem("Ctrl + C  (\(L10n.t("proxy.win_key_copy")))", symbol: "doc.on.doc", action: .copy)
+        addItem("Ctrl + V  (\(L10n.t("proxy.win_key_paste")))", symbol: "doc.on.clipboard", action: .paste)
+
+        let anchor = NSPoint(x: 0, y: -4)
+        menu.popUp(positioning: nil, at: anchor, in: windowsKeysButton)
+    }
+
+    @objc private func handleQuickKeyItem(_ sender: NSMenuItem) {
+        if let action = WindowsQuickKeyAction(rawValue: sender.tag) {
+            onSendWindowsQuickKey?(action)
+        }
     }
 }
 

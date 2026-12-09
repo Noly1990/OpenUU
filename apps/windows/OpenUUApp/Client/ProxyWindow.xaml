@@ -97,6 +97,22 @@
                         FontSize="11"
                         Style="{StaticResource DarkDangerCapsuleButtonStyle}" />
 
+                <Button x:Name="WinKeysBtn"
+                        Grid.Column="0"
+                        Click="WinKeysBtn_Click"
+                        ToolTip="{DynamicResource L_proxy_win_keys_tip}"
+                        Padding="8,3"
+                        FontSize="11"
+                        Foreground="#E2E8F0"
+                        Visibility="Collapsed"
+                        Style="{StaticResource DarkCapsuleButtonStyle}">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="⌨" FontSize="11" Margin="0,0,4,0" VerticalAlignment="Center" />
+                        <TextBlock x:Name="WinKeysBtnText" Text="{DynamicResource L_proxy_win_keys_btn}" VerticalAlignment="Center" />
+                        <TextBlock Text=" ▾" FontSize="9.5" Opacity="0.8" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+
                 <TextBlock x:Name="HoverTitleText"
                            Grid.Column="1"
                            Text="{DynamicResource L_proxy_default_title}"

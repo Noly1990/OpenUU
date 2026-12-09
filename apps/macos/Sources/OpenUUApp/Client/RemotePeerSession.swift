@@ -43,6 +43,7 @@ final class RemotePeerSession: ObservableObject, Identifiable {
     private var lastLinkTier: StreamNetworkTier?
     private var lastLinkRTT: UInt32 = 0
     @Published var remoteHostName: String = ""
+    @Published var remotePeerOS: String = ""
     @Published var remoteApps: [RemoteAppSummary] = []
     @Published var openWindowCount: Int = 0
     @Published var qualityMode: StreamQualityMode = .auto
@@ -235,6 +236,11 @@ final class RemotePeerSession: ObservableObject, Identifiable {
                         self.isWanMode = wan
                         self.broadcastToSessionProxies(ParentToProxyControl(kind: .setWanJitterMode, boolValue: wan))
                     }
+                    if let os = evt.peer_os?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+                       !os.isEmpty, self.remotePeerOS != os {
+                        self.remotePeerOS = os
+                        self.broadcastToSessionProxies(ParentToProxyControl(kind: .setRemoteHostOS, stringValue: os))
+                    }
                     self.lastLinkTier = tier
                     self.lastLinkRTT = rtt
                     self.linkBadge = rtt > 0 ? "\(tier.label) · \(rtt)ms" : tier.label
@@ -382,6 +388,12 @@ final class RemotePeerSession: ObservableObject, Identifiable {
             ),
             to: appKey
         )
+        if !remotePeerOS.isEmpty {
+            dockProxyManager.ipcServer.sendControl(
+                ParentToProxyControl(kind: .setRemoteHostOS, stringValue: remotePeerOS),
+                to: appKey
+            )
+        }
         for (winID, boundKey) in windowToDockKey where boundKey == appKey && !locallyClosedWindows.contains(winID) {
             if let item = knownWindows[winID] {
                 sendTopologySpec(for: item, to: appKey)

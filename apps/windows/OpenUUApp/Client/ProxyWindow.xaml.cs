@@ -9,6 +9,10 @@ using System.Windows.Shell;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using WpfButton = System.Windows.Controls.Button;
+using WpfContextMenu = System.Windows.Controls.ContextMenu;
+using WpfMenuItem = System.Windows.Controls.MenuItem;
+using WpfSeparator = System.Windows.Controls.Separator;
+using WpfPlacementMode = System.Windows.Controls.Primitives.PlacementMode;
 
 namespace OpenUU.Client;
 
@@ -44,6 +48,7 @@ public partial class ProxyWindow : Window
     private bool _isTitlebarDetached;
     private Window? _detachedBarWindow;
     private WpfButton? _detachedCloseRemoteBtn;
+    private WpfButton? _detachedWinKeysBtn;
     private TextBlock? _detachedTitleText;
     private WpfButton? _detachedDockBtn;
     private WpfButton? _detachedMuteBtn;
@@ -55,6 +60,7 @@ public partial class ProxyWindow : Window
 
     private bool _isDebugHudEnabled;
     private bool _isAudioMuted;
+    private string _remoteHostOs = "";
     private string? _lastBadgeText;
     private long _lastResizeSentMs;
     private long _lastUserResizeMs;
@@ -395,7 +401,9 @@ public partial class ProxyWindow : Window
     {
         _currentWindowId = windowId;
         bool isDesktop = windowId == MultiWindowCaptureManager.FullDesktopWindowId;
+        bool showWinKeys = isDesktop && string.Equals(_remoteHostOs, "windows", StringComparison.OrdinalIgnoreCase);
         CloseRemoteBtn.Visibility = isDesktop ? Visibility.Collapsed : Visibility.Visible;
+        WinKeysBtn.Visibility = showWinKeys ? Visibility.Visible : Visibility.Collapsed;
         CloseStreamBtn.Content = isDesktop ? L10n.T("proxy.exit_desktop") : L10n.T("proxy.close_stream");
         SyncDetachedBarContent();
 
@@ -1069,6 +1077,18 @@ public partial class ProxyWindow : Window
             Grid.SetColumn(_detachedCloseRemoteBtn, 0);
             barGrid.Children.Add(_detachedCloseRemoteBtn);
 
+            _detachedWinKeysBtn = new WpfButton
+            {
+                Padding = new Thickness(8, 3, 8, 3),
+                FontSize = 11,
+                Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(226, 232, 240)),
+                Style = (Style)FindResource("DarkCapsuleButtonStyle"),
+                Visibility = Visibility.Collapsed
+            };
+            _detachedWinKeysBtn.Click += WinKeysBtn_Click;
+            Grid.SetColumn(_detachedWinKeysBtn, 0);
+            barGrid.Children.Add(_detachedWinKeysBtn);
+
             _detachedTitleText = new TextBlock
             {
                 Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(244, 244, 245)),
@@ -1179,11 +1199,18 @@ public partial class ProxyWindow : Window
     {
         if (_detachedBarWindow == null) return;
         bool isDesktop = _currentWindowId == MultiWindowCaptureManager.FullDesktopWindowId;
+        bool showWinKeys = isDesktop && string.Equals(_remoteHostOs, "windows", StringComparison.OrdinalIgnoreCase);
         if (_detachedCloseRemoteBtn != null)
         {
             _detachedCloseRemoteBtn.Content = L10n.T("proxy.close_remote");
             _detachedCloseRemoteBtn.ToolTip = L10n.T("proxy.close_remote_tip");
             _detachedCloseRemoteBtn.Visibility = isDesktop ? Visibility.Collapsed : Visibility.Visible;
+        }
+        if (_detachedWinKeysBtn != null)
+        {
+            _detachedWinKeysBtn.Content = $"⌨ {L10n.T("proxy.win_keys_btn")} ▾";
+            _detachedWinKeysBtn.ToolTip = L10n.T("proxy.win_keys_tip");
+            _detachedWinKeysBtn.Visibility = showWinKeys ? Visibility.Visible : Visibility.Collapsed;
         }
         if (_detachedTitleText != null)
             _detachedTitleText.Text = Title;
@@ -1249,6 +1276,7 @@ public partial class ProxyWindow : Window
             _detachedBarWindow = null;
         }
         _detachedCloseRemoteBtn = null;
+        _detachedWinKeysBtn = null;
         _detachedTitleText = null;
         _detachedDockBtn = null;
         _detachedMuteBtn = null;
@@ -1304,6 +1332,73 @@ public partial class ProxyWindow : Window
             : new SolidColorBrush(System.Windows.Media.Color.FromRgb(74, 222, 128));
         MuteAudioBtn.ToolTip = muted ? L10n.T("proxy.audio_muted_tip") : L10n.T("proxy.audio_on_tip");
         SyncDetachedBarContent();
+    }
+
+    public void SetRemoteHostOs(string os)
+    {
+        _remoteHostOs = (os ?? "").Trim().ToLowerInvariant();
+        bool isDesktop = _currentWindowId == MultiWindowCaptureManager.FullDesktopWindowId;
+        bool showWinKeys = isDesktop && string.Equals(_remoteHostOs, "windows", StringComparison.OrdinalIgnoreCase);
+        WinKeysBtn.Visibility = showWinKeys ? Visibility.Visible : Visibility.Collapsed;
+        SyncDetachedBarContent();
+    }
+
+    private void WinKeysBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentWindowId == 0 || sender is not UIElement anchor)
+            return;
+
+        var menu = new WpfContextMenu
+        {
+            PlacementTarget = anchor,
+            Placement = WpfPlacementMode.Bottom,
+            StaysOpen = false
+        };
+
+        void AddItem(string header, Action action)
+        {
+            var item = new WpfMenuItem { Header = header };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
+
+        AddItem($"Ctrl + Alt + Del  ({L10n.T("proxy.win_key_cad")})", () =>
+            SendChord(117 /* Delete */, KeyCodeMapper.ModCtrl | KeyCodeMapper.ModAlt));
+        menu.Items.Add(new WpfSeparator());
+        AddItem($"Ctrl + Shift + Esc  ({L10n.T("proxy.win_key_taskmgr")})", () =>
+            SendChord(53 /* Esc */, KeyCodeMapper.ModCtrl | KeyCodeMapper.ModShift));
+        AddItem($"Alt + Tab  ({L10n.T("proxy.win_key_alttab")})", () =>
+            SendChord(48 /* Tab */, KeyCodeMapper.ModAlt));
+        AddItem($"Alt + F4  ({L10n.T("proxy.win_key_altf4")})", () =>
+            SendChord(118 /* F4 */, KeyCodeMapper.ModAlt));
+        AddItem($"Win + D  ({L10n.T("proxy.win_key_wind")})", () => SendWinChord(2 /* D */));
+        AddItem($"Win + R  ({L10n.T("proxy.win_key_winr")})", () => SendWinChord(15 /* R */));
+        menu.Items.Add(new WpfSeparator());
+        AddItem($"Ctrl + C  ({L10n.T("proxy.win_key_copy")})", () =>
+            SendChord(8 /* C */, KeyCodeMapper.ModCtrl));
+        AddItem($"Ctrl + V  ({L10n.T("proxy.win_key_paste")})", () =>
+        {
+            OnBeforePasteShortcut?.Invoke();
+            SendChord(9 /* V */, KeyCodeMapper.ModCtrl);
+        });
+
+        menu.IsOpen = true;
+    }
+
+    private void SendChord(uint cgKeyCode, uint modifiers)
+    {
+        if (_currentWindowId == 0) return;
+        _bridge.SendKey(_currentWindowId, cgKeyCode, isDown: true, isRepeat: false, modifiers: modifiers);
+        _bridge.SendKey(_currentWindowId, cgKeyCode, isDown: false, isRepeat: false, modifiers: modifiers);
+    }
+
+    private void SendWinChord(uint cgKeyCode)
+    {
+        if (_currentWindowId == 0) return;
+        _bridge.SendKey(_currentWindowId, 55 /* LWin */, isDown: true, isRepeat: false, modifiers: 0);
+        _bridge.SendKey(_currentWindowId, cgKeyCode, isDown: true, isRepeat: false, modifiers: 0);
+        _bridge.SendKey(_currentWindowId, cgKeyCode, isDown: false, isRepeat: false, modifiers: 0);
+        _bridge.SendKey(_currentWindowId, 55 /* LWin */, isDown: false, isRepeat: false, modifiers: 0);
     }
 
     private void MuteAudioBtn_Click(object sender, RoutedEventArgs e)
