@@ -1212,13 +1212,17 @@ struct FailureWindow {
 
 /// Protects WAN/LAN Host against brute-force PIN guessing:
 /// - Max 5 failed attempts within 10 minutes per peer key/IP -> 10-minute lockout.
+/// - Max 15 failed attempts within 10 minutes host-wide across all identities -> 10-minute global
+///   lockout for untrusted PIN attempts (blocks attackers rotating random iroh EndpointIds, #22).
 #[derive(Default, Clone)]
 pub struct PinRateLimiter {
     entries: Arc<Mutex<HashMap<String, FailureWindow>>>,
+    global: Arc<Mutex<Option<FailureWindow>>>,
 }
 
 impl PinRateLimiter {
     const MAX_FAILURES: u32 = 5;
+    const GLOBAL_MAX_FAILURES: u32 = 15;
     const WINDOW: Duration = Duration::from_secs(600);
     const LOCKOUT: Duration = Duration::from_secs(600);
 
@@ -1240,38 +1244,77 @@ impl PinRateLimiter {
         Ok(())
     }
 
-    pub fn record_failure(&self, source_key: &str) -> (u32, Option<u64>) {
-        let Ok(mut guard) = self.entries.lock() else {
-            return (1, None);
+    pub fn check_global_allowed(&self) -> std::result::Result<(), u64> {
+        let Ok(mut g) = self.global.lock() else {
+            return Ok(());
         };
         let now = Instant::now();
-        // Prune stale entries when map grows
-        if guard.len() > 512 {
-            guard.retain(|_, v| {
-                v.locked_until.map(|u| now < u).unwrap_or(false)
-                    || now.duration_since(v.first_failure_at) <= Self::WINDOW
-            });
+        if let Some(entry) = g.as_mut() {
+            if let Some(until) = entry.locked_until {
+                if now < until {
+                    return Err((until - now).as_secs().max(1));
+                }
+                *g = None;
+            } else if now.duration_since(entry.first_failure_at) > Self::WINDOW {
+                *g = None;
+            }
         }
-        let entry = guard
-            .entry(source_key.to_string())
-            .or_insert(FailureWindow {
+        Ok(())
+    }
+
+    pub fn record_failure(&self, source_key: &str) -> (u32, Option<u64>) {
+        let now = Instant::now();
+        let mut locked: Option<u64> = None;
+        let mut peer_failures = 1u32;
+
+        if let Ok(mut guard) = self.entries.lock() {
+            if guard.len() > 512 {
+                guard.retain(|_, v| {
+                    v.locked_until.map(|u| now < u).unwrap_or(false)
+                        || now.duration_since(v.first_failure_at) <= Self::WINDOW
+                });
+            }
+            let entry = guard
+                .entry(source_key.to_string())
+                .or_insert(FailureWindow {
+                    failures: 0,
+                    first_failure_at: now,
+                    locked_until: None,
+                });
+            if now.duration_since(entry.first_failure_at) > Self::WINDOW {
+                entry.failures = 0;
+                entry.first_failure_at = now;
+                entry.locked_until = None;
+            }
+            entry.failures += 1;
+            peer_failures = entry.failures;
+            if entry.failures >= Self::MAX_FAILURES {
+                let until = now + Self::LOCKOUT;
+                entry.locked_until = Some(until);
+                locked = Some(Self::LOCKOUT.as_secs());
+            }
+        }
+
+        if let Ok(mut g) = self.global.lock() {
+            let entry = g.get_or_insert(FailureWindow {
                 failures: 0,
                 first_failure_at: now,
                 locked_until: None,
             });
-        if now.duration_since(entry.first_failure_at) > Self::WINDOW {
-            entry.failures = 0;
-            entry.first_failure_at = now;
-            entry.locked_until = None;
+            if now.duration_since(entry.first_failure_at) > Self::WINDOW {
+                entry.failures = 0;
+                entry.first_failure_at = now;
+                entry.locked_until = None;
+            }
+            entry.failures += 1;
+            if entry.failures >= Self::GLOBAL_MAX_FAILURES {
+                let until = now + Self::LOCKOUT;
+                entry.locked_until = Some(until);
+                locked = Some(Self::LOCKOUT.as_secs());
+            }
         }
-        entry.failures += 1;
-        if entry.failures >= Self::MAX_FAILURES {
-            let until = now + Self::LOCKOUT;
-            entry.locked_until = Some(until);
-            (entry.failures, Some(Self::LOCKOUT.as_secs()))
-        } else {
-            (entry.failures, None)
-        }
+
+        (peer_failures, locked)
     }
 
     pub fn record_success(&self, source_key: &str) {

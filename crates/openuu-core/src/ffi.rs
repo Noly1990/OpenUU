@@ -1752,6 +1752,7 @@ pub unsafe extern "C" fn openuu_start_host(
                                     last_relay_url: String::new(),
                                     last_ticket: String::new(),
                                     last_connected_ms: now_epoch_ms(),
+                                    allow_inbound: true,
                                 });
                             }
                         }
@@ -2071,6 +2072,7 @@ pub unsafe extern "C" fn openuu_start_host(
                                         last_relay_url: String::new(),
                                         last_ticket: String::new(),
                                         last_connected_ms: now_epoch_ms(),
+                                        allow_inbound: true,
                                     });
                                 }
                             }
@@ -2268,6 +2270,7 @@ unsafe fn openuu_connect_client_inner(
                         last_relay_url: String::new(),
                         last_ticket: format!("{host_owned}:{port}"),
                         last_connected_ms: now_epoch_ms(),
+                        allow_inbound: false,
                     });
                 }
                 let conn_msg = format!("connected to host: {}", ack.device_name);
@@ -2381,25 +2384,63 @@ unsafe fn openuu_connect_smart_inner(
         };
         let lan_peer = discovery_arc.lock().ok().and_then(|g| {
             let d = g.as_ref()?;
-            d.find_peer_by_code_or_id(&raw_target).or_else(|| {
+            let matched = d.find_peer_by_code_or_id(&raw_target).or_else(|| {
                 let t = predecoded_ticket.as_ref()?;
-                if !t.device_code.is_empty() {
-                    if let Some(p) = d.find_peer_by_code_or_id(&t.device_code) {
-                        return Some(p);
-                    }
-                }
                 if !t.endpoint_id.is_empty() {
                     if let Some(p) = d.find_peer_by_code_or_id(&t.endpoint_id) {
                         return Some(p);
                     }
                 }
                 if !t.device_id.is_empty() {
-                    return d.find_peer_by_code_or_id(&t.device_id);
+                    if let Some(p) = d.find_peer_by_code_or_id(&t.device_id) {
+                        return Some(p);
+                    }
+                }
+                if !t.device_code.is_empty() {
+                    return d.find_peer_by_code_or_id(&t.device_code);
                 }
                 None
-            })
+            })?;
+            // If a ticket specifies an expected endpoint_id or device_id, never accept a spoofed
+            // LAN advertisement whose claimed identity disagrees with the ticket (#22).
+            if let Some(t) = predecoded_ticket.as_ref() {
+                if !t.endpoint_id.is_empty()
+                    && !matched.endpoint_id.is_empty()
+                    && matched.endpoint_id != t.endpoint_id
+                {
+                    return None;
+                }
+                if !t.device_id.is_empty()
+                    && !matched.device_id.is_empty()
+                    && matched.device_id != t.device_id
+                {
+                    return None;
+                }
+            }
+            Some(matched)
         });
         if let Some(peer) = lan_peer {
+            let expected_fp = predecoded_ticket
+                .as_ref()
+                .map(|t| t.cert_fingerprint.clone())
+                .filter(|s| !s.is_empty())
+                .or_else(|| {
+                    cur_id
+                        .trusted_peers
+                        .get(&peer.device_id)
+                        .map(|tp| tp.cert_fingerprint.clone())
+                        .filter(|s| !s.is_empty())
+                });
+            // When connecting via an authenticated ticket that carries an Ed25519 endpoint_id
+            // but no TLS cert fingerprint, skip unpinned mDNS LAN fast-path so the ticket's
+            // Ed25519 identity is cryptographically enforced over iroh (#22).
+            let allow_lan_fast_path = predecoded_ticket.is_none()
+                || expected_fp.is_some()
+                || predecoded_ticket
+                    .as_ref()
+                    .map(|t| t.endpoint_id.is_empty())
+                    .unwrap_or(true);
+            if allow_lan_fast_path {
             if let Some(&lan_ip) = peer
                 .addresses
                 .iter()
@@ -2411,11 +2452,6 @@ unsafe fn openuu_connect_smart_inner(
                     "发现同局域网设备 {} ({lan_ip})，正在建立局域网高速直连...",
                     peer.device_name
                 ));
-                let expected_fp = cur_id
-                    .trusted_peers
-                    .get(&peer.device_id)
-                    .map(|tp| tp.cert_fingerprint.clone())
-                    .filter(|s| !s.is_empty());
                 if let Ok(Ok((session, channels, ack, cert_fp, verified_pk))) = tokio::time::timeout(
                     Duration::from_millis(1800),
                     connect_to_host_pinned(&cur_id, lan_addr, &pin_owned, expected_fp),
@@ -2436,6 +2472,7 @@ unsafe fn openuu_connect_smart_inner(
                             last_relay_url: String::new(),
                             last_ticket: String::new(),
                             last_connected_ms: now_epoch_ms(),
+                            allow_inbound: false,
                         });
                     }
                     let conn_msg = format!("connected to host: {} (局域网直连)", ack.device_name);
@@ -2455,6 +2492,7 @@ unsafe fn openuu_connect_smart_inner(
                     return;
                 }
                 emit_step("局域网直连未响应，正在自动切换跨网穿透通道...");
+            }
             }
         }
 
@@ -2725,6 +2763,7 @@ unsafe fn openuu_connect_smart_inner(
                                     last_relay_url: String::new(),
                                     last_ticket: format!("{host_part}:{port_part}"),
                                     last_connected_ms: now_epoch_ms(),
+                                    allow_inbound: false,
                                 });
                             }
                             let conn_msg = format!("connected to host: {}", ack.device_name);
@@ -3031,6 +3070,7 @@ unsafe fn openuu_connect_smart_inner(
                                         .unwrap_or_default(),
                                     last_ticket: ticket_str,
                                     last_connected_ms: now_epoch_ms(),
+                                    allow_inbound: false,
                                 });
                             }
                         }
@@ -3220,6 +3260,7 @@ unsafe fn openuu_connect_smart_inner(
                         last_relay_url: relay_str,
                         last_ticket: ticket_str,
                         last_connected_ms: now_epoch_ms(),
+                        allow_inbound: false,
                     });
                 }
 

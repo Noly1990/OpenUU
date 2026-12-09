@@ -207,6 +207,40 @@ public static class WindowsServiceManager
         }
     }
 
+    /// Returns true only when <paramref name="exePath"/> resides under a Windows-protected
+    /// system directory (`Program Files` or `Program Files (x86)`) whose default ACL prevents
+    /// unelevated local users from replacing binaries executed by `NT AUTHORITY\SYSTEM`.
+    public static bool IsProtectedSystemInstallPath(string exePath)
+    {
+        try
+        {
+            string full = Path.GetFullPath(exePath);
+            string? dir = Path.GetDirectoryName(full);
+            if (string.IsNullOrWhiteSpace(dir)) return false;
+            string normDir = dir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                + Path.DirectorySeparatorChar;
+            string[] roots =
+            {
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)
+            };
+            foreach (string root in roots)
+            {
+                if (string.IsNullOrWhiteSpace(root)) continue;
+                string normRoot = Path.GetFullPath(root)
+                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                    + Path.DirectorySeparatorChar;
+                if (normDir.StartsWith(normRoot, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
     public static bool InstallOrUpdateAndStart(
         string? exePath,
         string? migrateFromUserDir,
@@ -220,6 +254,16 @@ public static class WindowsServiceManager
         if (!File.Exists(resolvedExe))
         {
             errorMessage = $"Executable not found: {resolvedExe}";
+            return false;
+        }
+
+        // Security hardening (#22): refuse registering a LocalSystem service from user-writable
+        // portable directories (e.g. Desktop/Downloads) to prevent local privilege escalation.
+        if (!IsProtectedSystemInstallPath(resolvedExe))
+        {
+            errorMessage =
+                "For security, OpenUU Windows Service can only be installed from a protected directory (Program Files). " +
+                "Please use the OpenUU Setup installer or move OpenUU into Program Files first.";
             return false;
         }
 

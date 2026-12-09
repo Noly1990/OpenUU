@@ -107,6 +107,11 @@ pub struct TrustedPeer {
     pub last_ticket: String,
     #[serde(default)]
     pub last_connected_ms: u64,
+    /// Only peers that explicitly authenticated inbound to this Host (with the Host's PIN)
+    /// are authorized to reconnect without PIN. Outbound connections saved in `trusted_peers`
+    /// default to `false` so remote hosts we control cannot control our machine back (#22).
+    #[serde(default)]
+    pub allow_inbound: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -330,8 +335,9 @@ impl DeviceIdentity {
         (vec![cert], key)
     }
 
-    /// Cryptographically verify whether a peer is trusted by matching BOTH `device_id` AND its
-    /// authenticated TLS certificate fingerprint or `iroh::EndpointId`.
+    /// Cryptographically verify whether a peer is authorized for INBOUND passwordless control
+    /// by matching `device_id`, its authenticated TLS certificate fingerprint or `iroh::EndpointId`,
+    /// AND explicit inbound authorization (`allow_inbound == true`).
     pub fn is_trusted_authenticated(&self, device_id: &str, verified_peer_key: &str) -> bool {
         if verified_peer_key.is_empty() {
             return false;
@@ -339,6 +345,9 @@ impl DeviceIdentity {
         let Some(tp) = self.trusted_peers.get(device_id) else {
             return false;
         };
+        if !tp.allow_inbound {
+            return false;
+        }
         (!tp.endpoint_id.is_empty() && tp.endpoint_id == verified_peer_key)
             || (!tp.cert_fingerprint.is_empty() && tp.cert_fingerprint == verified_peer_key)
     }
@@ -357,6 +366,13 @@ impl DeviceIdentity {
             peer.last_connected_ms = now_epoch_ms();
         }
         if let Some(existing) = self.trusted_peers.get(&peer.device_id) {
+            let same_key = (!peer.endpoint_id.is_empty() && peer.endpoint_id == existing.endpoint_id)
+                || (!peer.cert_fingerprint.is_empty()
+                    && peer.cert_fingerprint == existing.cert_fingerprint)
+                || (peer.endpoint_id.is_empty() && peer.cert_fingerprint.is_empty());
+            if same_key && existing.allow_inbound {
+                peer.allow_inbound = true;
+            }
             if peer.cert_fingerprint.is_empty() {
                 peer.cert_fingerprint = existing.cert_fingerprint.clone();
             }

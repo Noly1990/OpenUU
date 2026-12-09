@@ -15,7 +15,7 @@ public static class AppVersion
     public const string Fallback = "0.9.9";
     /// Non-empty prerelease suffix (e.g. "exp.1") marks a Beta build and shows the BETA tag.
     /// Leave empty ("") on stable releases.
-    public const string PrereleaseTag = "exp.1";
+    public const string PrereleaseTag = "exp.2";
 
     public static string Current
     {
@@ -840,10 +840,13 @@ public sealed class AppUpdater : ObservableBase
                         }
                     }
 
-                    if (!string.IsNullOrEmpty(info.AssetSha256))
+                    // Security hardening (#22): fail-closed SHA-256 integrity verification before executing any update.
+                    if (string.IsNullOrWhiteSpace(info.AssetSha256))
+                        throw new InvalidOperationException("Update integrity digest (SHA-256) is missing; refusing to install unverified binary.");
+
+                    InstallStatusText = L10n.T("upd.dl.verifying");
+                    await using (var verifyStream = File.OpenRead(archivePath))
                     {
-                        InstallStatusText = L10n.T("upd.dl.verifying");
-                        await using var verifyStream = File.OpenRead(archivePath);
                         byte[] hashBytes = await SHA256.HashDataAsync(verifyStream, ct);
                         string hex = Convert.ToHexString(hashBytes).ToLowerInvariant();
                         if (!string.Equals(hex, info.AssetSha256, StringComparison.OrdinalIgnoreCase))

@@ -1379,27 +1379,37 @@ async fn complete_host_handshake(
     let verified_peer_key =
         verify_channel_auth_proof(&hello.public_key, &hello.device_id, guard.backend());
 
-    let pin_ok = match expected_pin {
-        None => true,
-        Some(pin) => {
-            let trusted = verified_peer_key
-                .as_deref()
-                .map(|pk| host_identity.is_trusted_authenticated(&hello.device_id, pk))
-                .unwrap_or(false);
-            trusted || (!pin.is_empty() && hello.pairing_pin == pin)
-        }
-    };
+    let trusted = verified_peer_key
+        .as_deref()
+        .map(|pk| host_identity.is_trusted_authenticated(&hello.device_id, pk))
+        .unwrap_or(false);
 
     let mut reject_reason = String::new();
     let mut reject_rate_limited = false;
+    let pin_ok = match expected_pin {
+        None => true,
+        Some(_) if trusted => true,
+        Some(pin) => {
+            if limiter.check_global_allowed().is_err() {
+                reject_rate_limited = true;
+                reject_reason = crate::wan::RATE_LIMIT_ERR.to_string();
+                false
+            } else {
+                !pin.is_empty() && hello.pairing_pin == pin
+            }
+        }
+    };
+
     if !pin_ok {
-        let (_failures, locked_secs) = limiter.record_failure(rate_limit_key);
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        if locked_secs.is_some() {
-            reject_rate_limited = true;
-            reject_reason = crate::wan::RATE_LIMIT_ERR.to_string();
-        } else {
-            reject_reason = crate::wan::UNIFIED_AUTH_OR_CODE_ERR.to_string();
+        if !reject_rate_limited {
+            let (_failures, locked_secs) = limiter.record_failure(rate_limit_key);
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            if locked_secs.is_some() {
+                reject_rate_limited = true;
+                reject_reason = crate::wan::RATE_LIMIT_ERR.to_string();
+            } else {
+                reject_reason = crate::wan::UNIFIED_AUTH_OR_CODE_ERR.to_string();
+            }
         }
     } else {
         limiter.record_success(rate_limit_key);
@@ -2665,6 +2675,44 @@ mod tests {
     use crate::wan::{bind_iroh_endpoint, OpenUUTicket};
 
     #[tokio::test]
+    async fn outbound_only_trust_cannot_bypass_host_pin() {
+        let mut host_id = DeviceIdentity::ephemeral("Host-NoReciprocal").unwrap();
+        let client_id = DeviceIdentity::ephemeral("Remote-Peer").unwrap();
+        // Simulate an outbound connection record (allow_inbound: false)
+        host_id
+            .trust_peer(TrustedPeer {
+                device_id: client_id.device_id.clone(),
+                device_name: client_id.device_name.clone(),
+                cert_fingerprint: client_id.cert_fingerprint.clone(),
+                endpoint_id: client_id.endpoint_id_str(),
+                device_code: client_id.device_code.clone(),
+                last_relay_url: String::new(),
+                last_ticket: String::new(),
+                last_connected_ms: 1,
+                allow_inbound: false,
+            })
+            .unwrap();
+
+        let endpoint = bind_host_endpoint(&host_id, "127.0.0.1:0".parse().unwrap()).unwrap();
+        let addr = endpoint.local_addr().unwrap();
+
+        let host_task = tokio::spawn(async move {
+            accept_client_session(&endpoint, &host_id, Some("987654")).await
+        });
+
+        let client_res = connect_to_host(&client_id, addr, "").await;
+        match client_res {
+            Err(OpenUUError::PairingRejected(msg)) => {
+                assert_eq!(msg, crate::wan::UNIFIED_AUTH_OR_CODE_ERR);
+            }
+            Err(other) => panic!("outbound-only trusted peer must NOT bypass host PIN, got: {other:?}"),
+            Ok(_) => panic!("outbound-only trusted peer bypassed host PIN!"),
+        }
+        let host_res = host_task.await.unwrap();
+        assert!(matches!(host_res, Err(OpenUUError::PairingRejected(_))));
+    }
+
+    #[tokio::test]
     async fn wrong_pin_delivers_unified_auth_error_without_connection_lost() {
         let host_id = DeviceIdentity::ephemeral("Host-AuthTest").unwrap();
         let client_id = DeviceIdentity::ephemeral("Client-AuthTest").unwrap();
@@ -2759,7 +2807,7 @@ mod tests {
         let client_id = DeviceIdentity::ephemeral("Mainland-Client").unwrap();
         let pin = "AB89XY23";
 
-        // Pre-trust client's Ed25519 EndpointId on Host so empty PIN reconnect succeeds!
+        // Pre-trust client's Ed25519 EndpointId on Host with explicit allow_inbound = true
         host_id
             .trust_peer(TrustedPeer {
                 device_id: client_id.device_id.clone(),
@@ -2770,6 +2818,7 @@ mod tests {
                 last_relay_url: String::new(),
                 last_ticket: String::new(),
                 last_connected_ms: 1,
+                allow_inbound: true,
             })
             .unwrap();
 

@@ -4,6 +4,38 @@ This file tracks key updates for each OpenUU release and stays in sync with GitH
 
 本文件记录 OpenUU 各版本的核心更新内容，并与 GitHub Releases 发布说明保持同步。自 `v0.7.15` 起，所有发布说明均同步提供**英文**与**简体中文**版本。
 
+## [v0.9.9-exp.2] - 2026-12-09 (Beta)
+
+### English
+
+#### 🛡️ Security Hardening: Trust Boundaries, LAN Ticket Pinning, Global Rate Limiting & Windows Protections (#22)
+- **Separate Outbound Trust from Inbound Authorization (`identity.rs`, `ffi.rs`, `transport.rs`)**:
+  - Added `allow_inbound: bool` (defaulting to `false`) to `TrustedPeer`. Outbound connections to remote hosts no longer grant reciprocal passwordless inbound control over the local machine; only clients that explicitly authenticated inbound with the local Host's PIN receive `allow_inbound = true`.
+  - Added regression test `outbound_only_trust_cannot_bypass_host_pin`.
+- **Enforce Ticket Identity & Cert Fingerprint on LAN mDNS Fast Path (`ffi.rs`)**:
+  - When connecting with an `openuu://` ticket, the LAN mDNS fast path now prioritizes matching by `endpoint_id` / `device_id`, rejects advertisements contradicting the ticket's claimed identity, enforces `ticket.cert_fingerprint` directly as the TLS pin, and skips unpinned mDNS fast-path if a ticket carries an Ed25519 `endpoint_id` without a TLS fingerprint.
+- **Host-Wide Global PIN Brute-Force Protection (`wan.rs`, `transport.rs`)**:
+  - Added a host-wide global failure window (`15` failed PIN attempts within 10 minutes across all identities → 10-minute lockout for untrusted PIN attempts) alongside per-peer limits, stopping attackers from rotating random `iroh` identities while never locking out already-authorized inbound devices.
+- **Windows Service Protected-Directory Check & Fail-Closed Updater Verification (`WindowsServiceManager.cs`, `AppUpdater.cs`)**:
+  - `WindowsServiceManager` now verifies the executable resides under a Windows-protected directory (`Program Files` / `Program Files (x86)`) before registering an auto-start `LocalSystem` service, preventing local privilege escalation from user-writable portable folders.
+  - `AppUpdater` now enforces fail-closed SHA-256 verification and refuses to install updates when an integrity digest is missing.
+
+### 简体中文
+
+#### 🛡️ 安全加固：信任边界隔离、局域网 Ticket 证书固定、全局防爆破与 Windows 服务/更新保护（#22）
+- **隔离出站信任与入站免密授权（`identity.rs`、`ffi.rs`、`transport.rs`）**：
+  - 为 `TrustedPeer` 新增 `allow_inbound: bool`（默认 `false`）。主动连接远端主机时记录的信任信息不再自动授予对方免密反向控制本机的权限；仅当对方曾使用本机访问密码通过入站鉴权时才授予 `allow_inbound = true`。
+  - 新增回归单测 `outbound_only_trust_cannot_bypass_host_pin`。
+- **局域网 mDNS 快速路径强制校验 Ticket 身份与证书指纹（`ffi.rs`）**：
+  - 使用 `openuu://` 直连 Ticket 时，mDNS 优先按 `endpoint_id` / `device_id` 匹配并拒绝与 Ticket 身份冲突的局域网广播，直接使用 Ticket 自带的 `cert_fingerprint` 进行 TLS 固定；若 Ticket 含 Ed25519 `endpoint_id` 但无 TLS 指纹，则跳过无固定 mDNS 路径改走 Ed25519 强校验通道。
+- **被控端新增全局防换身份爆破限流（`wan.rs`、`transport.rs`）**：
+  - 在单客户端限流基础上新增主机级全局失败窗口（10 分钟内跨所有身份累计 15 次错误触发 10 分钟全局锁定），阻止攻击者频繁更换随机 `iroh` 身份绕过限流，同时不影响已授权的入站设备重连。
+- **Windows 便携版服务目录保护与更新器强制 SHA-256 校验（`WindowsServiceManager.cs`、`AppUpdater.cs`）**：
+  - 注册 `LocalSystem` 后台服务前强制校验程序位于受保护系统目录（`Program Files` / `Program Files (x86)`），阻止从桌面/下载等普通用户可写便携目录注册 SYSTEM 服务带来的本地提权风险。
+  - Windows 自动更新器改为 fail-closed 强校验，缺少有效 SHA-256 摘要时拒绝自动安装。
+
+---
+
 ## [v0.9.9-exp.1] - 2026-12-09 (Beta)
 
 ### English
