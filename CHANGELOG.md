@@ -4,6 +4,36 @@ This file tracks key updates for each OpenUU release and stays in sync with GitH
 
 本文件记录 OpenUU 各版本的核心更新内容，并与 GitHub Releases 发布说明保持同步。自 `v0.7.15` 起，所有发布说明均同步提供**英文**与**简体中文**版本。
 
+## [v0.9.7-exp.4] - 2026-12-09 (Beta)
+
+### English
+
+#### ⚡ Mobile Single-Focus Window Streaming, Relay Congestion Tuning & macOS Click Latency Fix
+- **Pause Hidden Windows on Mobile (`MultiWindowCaptureManager.swift`, `ScreenCaptureEngine.swift`, `OpenUUApp.swift`)**:
+  - When a mobile client focuses a specific `target_window_id`, the macOS Host now automatically pauses encoding and streaming for all other hidden normal windows and background full-desktop streams (keeping floating popovers/menus live and emitting an instant IDR keyframe upon switching windows), eliminating multi-window bandwidth contention over cellular/relay links.
+- **Refined Relay Congestion Control & Tighter QUIC Windows (`ScreenCaptureEngine.swift`, `wan.rs`)**:
+  - Refined `wan_relay` adaptive bitrate ramp-up and RTT-aware backoff tiers (`>=120ms / 180ms / 260ms`) for smoother responsiveness under cellular jitter.
+  - Further tightened WAN/Relay QUIC `send_window` (`192 KB`) and `stream_receive_window` (`384 KB`) to minimize queuing delay and prevent relay bufferbloat while preserving >30 Mbps on healthy direct WAN links.
+- **Eliminate ~130ms macOS Click Stalls (`InputInjector.swift`)**:
+  - Excluded transparent macOS system overlay layers (`Notification Center`, `Window Server`, `Control Center`, and full-screen `Dock` layers at `layer >= 20`) from `topmostWindowAtPoint` occlusion checks, removing false occlusion retries on every remote click.
+- **Multi-Platform Beta Build**:
+  - Includes Apple Silicon (`arm64`) + Intel (`x86_64`) macOS DMGs, Android Release-signed APK (with v3 key rotation, #18), and iOS unsigned IPA.
+
+### 简体中文
+
+#### ⚡ 移动端单焦点窗口流控、中继拥塞优化与 macOS 点击延迟修复
+- **移动端自动暂停后台隐藏窗口推流（`MultiWindowCaptureManager.swift`、`ScreenCaptureEngine.swift`、`OpenUUApp.swift`）**：
+  - 当手机/平板聚焦某个 `target_window_id` 时，macOS 被控端自动暂停其余未显示普通窗口及后台整台桌面的编码与推流（右键/下拉浮层保持实时，切换窗口时瞬间补发 IDR 关键帧），彻底消除多窗口并发抢占 5G/中继带宽导致的卡顿。
+- **中继码率拥塞控制与 QUIC 窗口进一步收紧（`ScreenCaptureEngine.swift`、`wan.rs`）**：
+  - 优化 `wan_relay` 自适应码率阶梯爬升与按 RTT（`>=120ms / 180ms / 260ms`）动态退让策略，弱网波动下更跟手。
+  - 将 WAN/中继 QUIC `send_window` 收紧至 `192 KB`（`stream_receive_window` `384 KB`），在 50ms 直连仍可稳定跑满 30+ Mbps 的同时，显著降低中继排队膨胀延迟。
+- **消除 macOS 每次点击 ~130ms 遮挡误判卡顿（`InputInjector.swift`）**：
+  - 在 `topmostWindowAtPoint` 中过滤 `Notification Center`、`Window Server`、`Control Center` 及全屏 `Dock`（`layer >= 20`）透明系统层，避免每次远程点击都触发无效置顶与等待。
+- **多端 Beta 完整构建**：
+  - 同步包含 macOS Apple Silicon (`arm64`) 与 Intel (`x86_64`) 双架构 DMG、Android 正式签名 APK（含 v3 密钥轮换，#18）及 iOS 未签名 IPA。
+
+---
+
 ## [v0.9.7-exp.3] - 2026-12-08 (Beta)
 
 ### English
