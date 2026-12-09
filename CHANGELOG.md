@@ -4,6 +4,54 @@ This file tracks key updates for each OpenUU release and stays in sync with GitH
 
 本文件记录 OpenUU 各版本的核心更新内容，并与 GitHub Releases 发布说明保持同步。自 `v0.7.15` 起，所有发布说明均同步提供**英文**与**简体中文**版本。
 
+## [v0.10.1] - 2026-12-09
+
+### English
+
+#### ⌨️ Windows Quick-Keys Capsule Menu (#32)
+- **One-Click Windows System Shortcuts (macOS & Windows Clients)**:
+  - When controlling a **Windows** host in Full Desktop mode, both macOS and Windows clients now show a compact `⌨ Keys ▾` button in the floating/detached capsule toolbar (automatically hidden in Single-App mode or when controlling macOS). Click to send:
+    - `Ctrl + Alt + Del` (Security / Login screen via Windows Service Session 0 `SendSAS`)
+    - `Ctrl + Shift + Esc` (Task Manager), `Alt + Tab`, `Alt + F4`, `Win + D`, `Win + R`
+    - `Ctrl + C` (Copy), `Ctrl + V` (Paste with pre-paste clipboard sync)
+
+#### ⌘ macOS Full Desktop System Shortcut Capture (#24)
+- **Dedicated `CGEventTap` Shortcut Forwarding (macOS Client & Host)**:
+  - Added a `.cgSessionEventTap` capturer that activates only when a Full Desktop remote window is focused, forwarding `⌘Space`, `⌘Tab` / `⇧⌘Tab` (including `.flagsChanged` modifier release on macOS Host), `⌘Q`, `⌘H`, `⌘M`, `⌘\``, `⇧⌘3/4/5`, `⌃↑`, and `⌃↓` while preserving local IME (`⌃Space` / `CapsLock`) and macOS Space switching (`⌃←` / `⌃→`), with a one-click `⌘` toggle in the toolbar.
+
+#### 🔐 PIN Re-Auth Guidance on Rejected Passwordless Connect (All Clients)
+- **Automatic PIN Prompt / Pre-Fill (Android, iOS, macOS & Windows)**:
+  - When a passwordless or saved-PIN connection to a previously trusted host is rejected (for example after upgrading to `v0.10.0+` inbound trust separation #22 or after the host rotates its PIN), Android and iOS now automatically pop up the PIN dialog with a clear re-authentication prompt, and macOS / Windows pre-fill the target device code and guide the user to enter the host's access PIN to restore passwordless trust.
+
+#### 🛠️ Windows Custom Service Install Dirs & Reliable LAN Routing (#33)
+- **Custom NTFS Install Directories for Windows Service (`WindowsServiceManager.cs`)**:
+  - Allowed registering the Windows auto-start service from custom NTFS directories (outside `Program Files`) after verifying administrator-only write ACLs.
+- **Route LAN Peers via `connectSmart` (Android, iOS & Core)**:
+  - Routed LAN-discovered peer connections through `connectSmart` so local LAN direct (`<2ms`) seamlessly falls back to Iroh P2P/Relay whenever local UDP is blocked or multi-NIC routing fails.
+
+### 简体中文
+
+#### ⌨️ Windows 快捷组合键胶囊菜单（#32）
+- **一键发送 Windows 系统快捷键（macOS & Windows 控制端）**：
+  - 在「整台电脑桌面」模式下连接 **Windows** 被控端时，macOS 与 Windows 控制端的悬浮/外置胶囊工具栏新增紧凑的 `⌨ 组合键 ▾` 按钮（单应用模式及控制 macOS 时自动隐藏），点击即可一键发送：
+    - `Ctrl + Alt + Del`（安全登录 / 选项界面，直通 Windows Service Session 0 `SendSAS`）
+    - `Ctrl + Shift + Esc`（任务管理器）、`Alt + Tab`（切换窗口）、`Alt + F4`（关闭当前窗口）、`Win + D`（显示桌面）、`Win + R`（运行）
+    - `Ctrl + C`（复制）、`Ctrl + V`（粘贴，发送前自动同步本机最新剪贴板）
+
+#### ⌘ macOS 整机桌面系统快捷键捕获（#24）
+- **独立 `CGEventTap` 快捷键转发（macOS 控制端 & 被控端）**：
+  - 新增基于 `.cgSessionEventTap` 的系统快捷键捕获器，仅在整机桌面远程窗口激活时转发 `⌘Space`、`⌘Tab` / `⇧⌘Tab`（含松开 `⌘` 后的远端 `.flagsChanged` 切换确认）、`⌘Q`、`⌘H`、`⌘M`、`⌘\``, `⇧⌘3/4/5`、`⌃↑`、`⌃↓`，同时保留本机输入法切换（`⌃Space` / `CapsLock`）与桌面空间切换（`⌃←` / `⌃→`），并在工具栏提供 `⌘` 一键开关。
+
+#### 🔐 免密连接被拒时自动重新引导 PIN 验证（全平台）
+- **自动弹窗 / 预填引导（Android、iOS、macOS & Windows）**：
+  - 当点击已信任主机发起免密连接被被控端拒绝时（例如升级至 `v0.10.0+` 单向入站信任隔离 #22 后，或被控端更换访问密码后），Android 与 iOS 自动弹出 PIN 输入框并说明需重新验证以恢复免密信任；macOS 与 Windows 桌面端自动回填设备码并给出明确重连提示。
+
+#### 🛠️ Windows 自定义安装目录服务支持与局域网智能回退（#33）
+- **支持自定义 NTFS 目录注册 Windows 系统服务（`WindowsServiceManager.cs`）**：
+  - 在校验目录仅允许管理员写入（ACL）后，支持在 `Program Files` 之外的自定义 NTFS 路径注册开机自启服务。
+- **局域网发现设备统一走 `connectSmart`（Android、iOS & Core）**：
+  - 局域网列表点击连接统一经由 `connectSmart`，优先局域网直连（`<2ms`），在局域网 UDP 受阻或多网卡异常时无缝回退到 Iroh P2P/中继。
+
 ## [v0.10.0] - 2026-12-09
 
 ### English

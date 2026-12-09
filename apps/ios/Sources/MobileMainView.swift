@@ -215,6 +215,8 @@ struct HostsHomeView: View {
     @State private var showEditorSheet = false
     @State private var editingDevice: ManagedRemoteDevice?
     @State private var pinPromptHost: UnifiedHostRow?
+    @State private var pinPromptIsReauth = false
+    @State private var pendingReauthHost: UnifiedHostRow?
     @State private var copiedLocalCode = false
     @State private var isManualPinRevealed = false
     @State private var copyResetTask: Task<Void, Never>?
@@ -397,12 +399,30 @@ struct HostsHomeView: View {
         .onDisappear {
             copyResetTask?.cancel()
         }
-        .sheet(item: $pinPromptHost) { host in
-            PinPromptSheet(hostName: host.name) { enteredPin in
+        .onChange(of: viewModel.phase) { newPhase in
+            switch newPhase {
+            case .error:
+                if viewModel.lastConnectWasAuthRejected, let host = pendingReauthHost {
+                    pendingReauthHost = nil
+                    pinPromptIsReauth = true
+                    pinPromptHost = host
+                }
+            case .connected:
+                pendingReauthHost = nil
+            default:
+                break
+            }
+        }
+        .sheet(item: $pinPromptHost, onDismiss: {
+            pinPromptIsReauth = false
+        }) { host in
+            PinPromptSheet(hostName: host.name, isReauth: pinPromptIsReauth) { enteredPin in
                 pinPromptHost = nil
+                pinPromptIsReauth = false
+                pendingReauthHost = nil
                 host.connectAction(enteredPin)
             }
-            .presentationDetents([.height(240)])
+            .presentationDetents([.height(256)])
             .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showEditorSheet) {
@@ -740,8 +760,11 @@ struct HostsHomeView: View {
         return HStack(spacing: 10) {
             Button {
                 if row.isTrusted || !row.savedPassword.isEmpty {
+                    pendingReauthHost = row
                     row.connectAction(row.isTrusted ? "" : row.savedPassword)
                 } else {
+                    pendingReauthHost = nil
+                    pinPromptIsReauth = false
                     pinPromptHost = row
                 }
             } label: {
@@ -858,7 +881,10 @@ struct HostsHomeView: View {
                             }
                         }
                         .onSubmit {
-                            if canConnectManual { viewModel.connectFromForm() }
+                            if canConnectManual {
+                                pendingReauthHost = nil
+                                viewModel.connectFromForm()
+                            }
                         }
 
                     if !viewModel.targetInput.isEmpty {
@@ -912,7 +938,10 @@ struct HostsHomeView: View {
                         .autocorrectionDisabled()
                         .submitLabel(.go)
                         .onSubmit {
-                            if canConnectManual { viewModel.connectFromForm() }
+                            if canConnectManual {
+                                pendingReauthHost = nil
+                                viewModel.connectFromForm()
+                            }
                         }
 
                         Button {
@@ -937,6 +966,7 @@ struct HostsHomeView: View {
                     )
 
                     Button(viewModel.phase.isConnecting ? L10n.t("btn.connecting") : L10n.t("btn.connect")) {
+                        pendingReauthHost = nil
                         viewModel.connectFromForm()
                     }
                     .font(.system(size: 14, weight: .semibold))

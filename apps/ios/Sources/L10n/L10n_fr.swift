@@ -74,6 +74,7 @@ let l10nStrings_fr: [String: String] = [
     "a11y.show_pw": "Afficher le mot de passe",
     "pin.connect_to": "Connecter à %@",
     "pin.prompt_desc": "Saisissez le PIN à 6 chiffres ou le mot de passe affiché sur l'hôte distant. Approuvé automatiquement après connexion.",
+    "pin.reauth_desc": "Cet hôte nécessite de ressaisir son code PIN d'accès pour restaurer la confiance sans mot de passe.",
     "pin.field_placeholder": "Saisir PIN / Mot de passe",
     "editor.section_host": "Infos de l'hôte",
     "editor.alias_placeholder": "Nom (ex. MacBook Pro bureau)",

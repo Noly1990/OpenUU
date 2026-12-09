@@ -956,6 +956,7 @@ public static class L10n
         ["sess.disconnected"] = ("未连接", "未連線", "Not Connected"),
         ["sess.connecting_to"] = ("正在发起连接 {0}...", "正在發起連線 {0}...", "Connecting to {0}..."),
         ["sess.handshaking"] = ("正在握手...", "正在交握...", "Handshaking..."),
+        ["sess.reauth_pin_needed"] = ("该主机需要重新输入访问密码（PIN）以恢复免密信任，请在上方输入访问密码后重连", "該主機需要重新輸入存取密碼（PIN）以恢復免密信任，請在上方輸入存取密碼後重連", "This host requires re-entering its access PIN to restore passwordless trust. Enter the PIN above and reconnect."),
         ["sess.log_disconnected"] = ("[{0}] 已断开远程连接", "[{0}] 已中斷遠端連線", "[{0}] Disconnected"),
         ["sess.log_opening_app"] = ("[{0}] 正在打开远程应用: {1}...", "[{0}] 正在開啟遠端應用: {1}...", "[{0}] Opening remote app: {1}..."),
         ["sess.full_desktop_alias"] = ("整台桌面 ({0})", "整台桌面 ({0})", "Full Desktop ({0})"),

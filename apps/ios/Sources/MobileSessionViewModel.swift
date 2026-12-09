@@ -229,6 +229,7 @@ private struct E2EConfig {
 final class MobileSessionViewModel: ObservableObject {
     @Published var selectedTab: MobileTab = .connect
     @Published var phase: MobileConnectionPhase = .idle
+    @Published var lastConnectWasAuthRejected: Bool = false
     @Published var statusMessage: String = L10n.t("vm.disconnected")
     @Published var linkBadge: String = ""
     @Published var linkRttMs: UInt32 = 0
@@ -661,6 +662,7 @@ final class MobileSessionViewModel: ObservableObject {
         let cleanTarget = DeviceCodeFormatter.sanitizeForUse(target)
         guard !cleanTarget.isEmpty else { return }
         clearWindowTrackingState()
+        lastConnectWasAuthRejected = false
         lastConnectedTarget = cleanTarget
         lastConnectedPort = port
         lastConnectedPin = pin
@@ -683,6 +685,7 @@ final class MobileSessionViewModel: ObservableObject {
         let cleanIP = hostIP.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanIP.isEmpty else { return }
         clearWindowTrackingState()
+        lastConnectWasAuthRejected = false
         lastConnectedTarget = cleanIP
         lastConnectedPort = port
         lastConnectedPin = pin
@@ -1906,6 +1909,7 @@ final class MobileSessionViewModel: ObservableObject {
             let reason = L10n.translateCoreMessage(rawReason)
             resetSessionState()
             connectingStartedAt = nil
+            lastConnectWasAuthRejected = rawReason.contains("设备代码不存在或访问密码错误")
             phase = .error(reason)
             if e2eConfig != nil {
                 writeE2ELog("E2E_CONNECT_FAILED reason=\(rawReason)")

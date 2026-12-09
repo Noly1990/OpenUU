@@ -2514,8 +2514,9 @@ class OpenUUViewModel(application: Application) : AndroidViewModel(application),
                 msg.startsWith("connect failed:") -> {
                     val rawReason = msg.removePrefix("connect failed:").trim()
                     val reason = L10n.translateCoreMessage(rawReason)
+                    val isAuthRejected = rawReason.contains("设备代码不存在或访问密码错误")
                     resetSessionState()
-                    _connectionPhase.value = ConnectionPhase.Error(reason)
+                    _connectionPhase.value = ConnectionPhase.Error(reason, isAuthRejected = isAuthRejected)
                     if (e2eConfig != null) {
                         Log.e(E2E_TAG, "CONNECT_FAILED reason=$rawReason")
                     }

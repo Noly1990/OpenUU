@@ -74,6 +74,7 @@ let l10nStrings_de: [String: String] = [
     "a11y.show_pw": "Passwort anzeigen",
     "pin.connect_to": "Verbinden mit %@",
     "pin.prompt_desc": "Gib die 6-stellige PIN oder das Zugangspasswort vom Host ein. Nach der Verbindung wird das Gerät automatisch als vertrauenswürdig gespeichert.",
+    "pin.reauth_desc": "Dieser Host erfordert die erneute Eingabe der Zugangs-PIN, um das passwortlose Vertrauen wiederherzustellen.",
     "pin.field_placeholder": "PIN / Zugangspasswort eingeben",
     "editor.section_host": "Host-Infos",
     "editor.alias_placeholder": "Alias (z. B. Büro MacBook Pro)",

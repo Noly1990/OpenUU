@@ -5,6 +5,7 @@ import UIKit
 
 struct PinPromptSheet: View {
     let hostName: String
+    var isReauth: Bool = false
     let onConfirm: (String) -> Void
 
     @ObservedObject private var lang = AppLanguageManager.shared
@@ -19,7 +20,7 @@ struct PinPromptSheet: View {
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(OpenUUTheme.textPrimary)
 
-            Text(L10n.t("pin.prompt_desc"))
+            Text(L10n.t(isReauth ? "pin.reauth_desc" : "pin.prompt_desc"))
                 .font(.system(size: 12.5))
                 .foregroundStyle(OpenUUTheme.textSecondary)
 

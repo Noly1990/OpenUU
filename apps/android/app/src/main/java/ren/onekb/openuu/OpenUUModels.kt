@@ -334,7 +334,7 @@ sealed class ConnectionPhase {
     data object Idle : ConnectionPhase()
     data class Connecting(val detail: String = L10n.t("vm.connecting_generic")) : ConnectionPhase()
     data class Connected(val hostName: String) : ConnectionPhase()
-    data class Error(val reason: String) : ConnectionPhase()
+    data class Error(val reason: String, val isAuthRejected: Boolean = false) : ConnectionPhase()
 
     val isConnected: Boolean get() = this is Connected
     val isConnecting: Boolean get() = this is Connecting

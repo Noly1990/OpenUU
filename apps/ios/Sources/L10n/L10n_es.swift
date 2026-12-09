@@ -74,6 +74,7 @@ let l10nStrings_es: [String: String] = [
     "a11y.show_pw": "Mostrar contraseña",
     "pin.connect_to": "Conectar a %@",
     "pin.prompt_desc": "Ingresa el PIN de 6 dígitos o la contraseña de acceso mostrada en el equipo remoto. Quedará como de confianza al conectarse.",
+    "pin.reauth_desc": "Este equipo requiere volver a ingresar el PIN de acceso para restaurar la confianza sin contraseña.",
     "pin.field_placeholder": "Ingresar PIN / Contraseña de acceso",
     "editor.section_host": "Información del equipo",
     "editor.alias_placeholder": "Alias (ej. MacBook Pro oficina)",

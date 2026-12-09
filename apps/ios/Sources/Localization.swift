@@ -584,6 +584,11 @@ enum L10n {
             zhHant: "首次連線請輸入對端顯示的 6 位配對碼或存取密碼，連線成功後將自動免密信任。",
             en: "Enter the 6-digit PIN or access password shown on the remote host. Trusted automatically after connecting."
         ),
+        "pin.reauth_desc": Entry(
+            zhHans: "该主机需要重新验证访问密码（PIN）以恢复免密信任，请输入被控端显示的访问密码。",
+            zhHant: "該主機需要重新驗證存取密碼（PIN）以恢復免密信任，請輸入被控端顯示的存取密碼。",
+            en: "This host requires re-entering its access PIN to restore passwordless trust. Enter the PIN shown on the host."
+        ),
         "pin.field_placeholder": Entry(zhHans: "输入配对码 / 访问密码", zhHant: "輸入配對碼 / 存取密碼", en: "Enter PIN / Access Password"),
         "editor.section_host": Entry(zhHans: "主机信息", zhHant: "主機資訊", en: "Host Info"),
         "editor.alias_placeholder": Entry(zhHans: "别名（如 办公室 MacBook Pro）", zhHant: "別名（如 辦公室 MacBook Pro）", en: "Alias (e.g. Office MacBook Pro)"),

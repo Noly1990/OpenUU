@@ -74,6 +74,7 @@ let l10nStrings_ko: [String: String] = [
     "a11y.show_pw": "암호 표시",
     "pin.connect_to": "%@에 연결",
     "pin.prompt_desc": "원격 호스트에 표시된 6자리 PIN 또는 액세스 암호를 입력하세요. 연결 후 자동으로 신뢰 목록에 등록됩니다.",
+    "pin.reauth_desc": "암호 없는 신뢰를 복원하려면 호스트에 표시된 액세스 PIN을 다시 입력해야 합니다.",
     "pin.field_placeholder": "PIN / 액세스 암호 입력",
     "editor.section_host": "호스트 정보",
     "editor.alias_placeholder": "별칭 (예: 회사 MacBook Pro)",

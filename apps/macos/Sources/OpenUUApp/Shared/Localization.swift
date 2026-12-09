@@ -1170,6 +1170,7 @@ enum L10n {
         "status.disconnected": Entry(zhHans: "未连接", zhHant: "未連線", en: "Disconnected"),
         "status.connecting_target": Entry(zhHans: "正在发起连接 %@...", zhHant: "正在發起連線 %@...", en: "Connecting to %@..."),
         "status.handshaking": Entry(zhHans: "正在握手...", zhHant: "正在交握...", en: "Handshaking..."),
+        "status.reauth_pin_needed": Entry(zhHans: "该主机需要重新输入访问密码（PIN）以恢复免密信任，请在上方输入访问密码后重连", zhHant: "該主機需要重新輸入存取密碼（PIN）以恢復免密信任，請在上方輸入存取密碼後重連", en: "This host requires re-entering its access PIN to restore passwordless trust. Enter the PIN above and reconnect."),
         "log.host_prefix": Entry(zhHans: "[被控端] %@", zhHant: "[被控端] %@", en: "[Host] %@"),
         "log.clipboard_prefix": Entry(zhHans: "[剪贴板] %@", zhHant: "[剪貼簿] %@", en: "[Clipboard] %@"),
         "log.input_prefix": Entry(zhHans: "[输入] %@", zhHant: "[輸入] %@", en: "[Input] %@"),

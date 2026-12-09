@@ -80,6 +80,7 @@ internal val l10nStrings_es: Map<String, String> = buildMap(520) {
     put("menu.delete_host", "Eliminar equipo")
     put("pin.connect_to", "Conectar a %s")
     put("pin.prompt_desc", "Ingresa el PIN de acceso mostrado en el anfitrión. Al conectarte, quedará como de confianza automáticamente.")
+    put("pin.reauth_desc", "Este anfitrión requiere volver a ingresar el PIN de acceso para restaurar la confianza sin contraseña.")
     put("pin.field_placeholder", "Ingresar PIN / contraseña de acceso")
     put("editor.add_title", "Añadir equipo")
     put("editor.edit_title", "Editar equipo")

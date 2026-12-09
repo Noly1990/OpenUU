@@ -74,6 +74,7 @@ let l10nStrings_ptBR: [String: String] = [
     "a11y.show_pw": "Mostrar senha",
     "pin.connect_to": "Conectar a %@",
     "pin.prompt_desc": "Digite o PIN de 6 dígitos ou a senha de acesso exibida no host remoto. O dispositivo será salvo como confiável após conectar.",
+    "pin.reauth_desc": "Este host exige digitar novamente o PIN de acesso para restaurar a confiança sem senha.",
     "pin.field_placeholder": "Digite o PIN / Senha de acesso",
     "editor.section_host": "Informações do host",
     "editor.alias_placeholder": "Apelido (ex.: MacBook Pro do Escritório)",

@@ -1281,6 +1281,13 @@ public sealed class AppState : ObservableBase, IDisposable
             OnSessionStatsChanged();
         };
         sess.OnStatusLog = msg => StatusLog = msg;
+        sess.OnReauthPinNeeded = failedSess =>
+        {
+            QuickConnectTarget = DeviceCodeFormatter.FormatInput(failedSess.Target);
+            QuickConnectPassword = "";
+            SelectedSessionId = failedSess.Id;
+            OnPropertyChanged(nameof(QuickStatusSession));
+        };
         sess.OnConnected = (connectedSess, remoteName, remoteDevId) =>
         {
             ClipboardSync.Start();

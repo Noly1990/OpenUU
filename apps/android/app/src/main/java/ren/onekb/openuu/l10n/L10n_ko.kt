@@ -80,6 +80,7 @@ internal val l10nStrings_ko: Map<String, String> = buildMap(520) {
     put("menu.delete_host", "호스트 삭제")
     put("pin.connect_to", "%s에 연결")
     put("pin.prompt_desc", "호스트에 표시된 액세스 PIN을 입력하세요. 연결 후 자동으로 신뢰 목록에 등록됩니다.")
+    put("pin.reauth_desc", "암호 없는 신뢰를 복원하려면 호스트에 표시된 액세스 PIN을 다시 입력해야 합니다.")
     put("pin.field_placeholder", "액세스 PIN / 암호 입력")
     put("editor.add_title", "호스트 추가")
     put("editor.edit_title", "호스트 편집")

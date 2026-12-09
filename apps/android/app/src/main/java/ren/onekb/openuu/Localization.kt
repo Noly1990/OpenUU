@@ -578,6 +578,7 @@ object L10n {
         // PIN & Host Editor Dialogs
         "pin.connect_to" to Entry("连接至 %s", "連線至 %s", "Connect to %s"),
         "pin.prompt_desc" to Entry("首次连接需要输入远端显示的配对码，连接成功后将自动信任免密。", "首次連線需要輸入遠端顯示的配對碼，連線成功後將自動信任免密。", "Enter the access PIN shown on the host. Once connected, it will be trusted automatically."),
+        "pin.reauth_desc" to Entry("该主机需要重新验证访问密码（PIN）以恢复免密信任，请输入被控端显示的访问密码。", "該主機需要重新驗證存取密碼（PIN）以恢復免密信任，請輸入被控端顯示的存取密碼。", "This host requires re-entering its access PIN to restore passwordless trust. Enter the PIN shown on the host."),
         "pin.field_placeholder" to Entry("输入配对码 / 访问密码", "輸入配對碼 / 存取密碼", "Enter access PIN / password"),
         "editor.add_title" to Entry("添加主机", "新增主機", "Add Host"),
         "editor.edit_title" to Entry("编辑主机", "編輯主機", "Edit Host"),

@@ -80,6 +80,7 @@ internal val l10nStrings_ja: Map<String, String> = buildMap(520) {
     put("menu.delete_host", "ホストを削除")
     put("pin.connect_to", "%s に接続")
     put("pin.prompt_desc", "ホスト側に表示されているアクセス PIN を入力してください。接続後は自動で信頼済みになります。")
+    put("pin.reauth_desc", "パスワードレス信頼を復元するため、ホスト側に表示されているアクセス PIN をもう一度入力してください。")
     put("pin.field_placeholder", "アクセス PIN / パスワードを入力")
     put("editor.add_title", "ホストを追加")
     put("editor.edit_title", "ホストを編集")

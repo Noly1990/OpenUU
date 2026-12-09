@@ -310,6 +310,8 @@ private fun HostsHomeScreen(
     var editingEntry by remember { mutableStateOf<DeviceBookEntry?>(null) }
     var showEditDialog by remember { mutableStateOf(false) }
     var pinPromptHost by remember { mutableStateOf<HostRowItem?>(null) }
+    var pinPromptIsReauth by remember { mutableStateOf(false) }
+    var pendingReauthHost by remember { mutableStateOf<HostRowItem?>(null) }
     var copiedLocalCode by remember { mutableStateOf(false) }
     var lastRootBackPressMs by remember { mutableLongStateOf(0L) }
 
@@ -319,7 +321,10 @@ private fun HostsHomeScreen(
 
     BackHandler(enabled = true) {
         when {
-            pinPromptHost != null -> pinPromptHost = null
+            pinPromptHost != null -> {
+                pinPromptHost = null
+                pinPromptIsReauth = false
+            }
             showEditDialog -> showEditDialog = false
             connectionPhase is ConnectionPhase.Connecting -> viewModel.disconnect()
             activeRoleTab != HomeRoleTab.CONTROLLER -> activeRoleTab = HomeRoleTab.CONTROLLER
@@ -337,6 +342,23 @@ private fun HostsHomeScreen(
 
     LaunchedEffect(Unit) {
         viewModel.probeDeviceBookOnline()
+    }
+
+    LaunchedEffect(connectionPhase) {
+        when (val phase = connectionPhase) {
+            is ConnectionPhase.Error -> {
+                val host = pendingReauthHost
+                if (phase.isAuthRejected && host != null) {
+                    pendingReauthHost = null
+                    pinPromptIsReauth = true
+                    pinPromptHost = host
+                }
+            }
+            is ConnectionPhase.Connected -> {
+                pendingReauthHost = null
+            }
+            else -> Unit
+        }
     }
 
     LaunchedEffect(copiedLocalCode) {
@@ -596,8 +618,11 @@ private fun HostsHomeScreen(
                                     item = row,
                                     onTap = {
                                         if (row.isTrusted || row.savedPin.isNotBlank()) {
+                                            pendingReauthHost = row
                                             row.connectAction(if (row.isTrusted) "" else row.savedPin)
                                         } else {
+                                            pendingReauthHost = null
+                                            pinPromptIsReauth = false
                                             pinPromptHost = row
                                         }
                                     },
@@ -763,6 +788,7 @@ private fun HostsHomeScreen(
                                 keyboardActions = KeyboardActions(
                                     onGo = {
                                         if (targetField.text.isNotBlank() && !connectionPhase.isConnecting) {
+                                            pendingReauthHost = null
                                             viewModel.connectSmart(targetField.text, OpenUUConstants.DEFAULT_PORT, manualPin)
                                         }
                                     }
@@ -773,6 +799,7 @@ private fun HostsHomeScreen(
 
                             Button(
                                 onClick = {
+                                    pendingReauthHost = null
                                     viewModel.connectSmart(
                                         target = targetField.text,
                                         defaultPort = OpenUUConstants.DEFAULT_PORT,
@@ -869,9 +896,15 @@ private fun HostsHomeScreen(
     pinPromptHost?.let { host ->
         PinPromptDialog(
             hostName = host.name,
-            onDismiss = { pinPromptHost = null },
+            isReauth = pinPromptIsReauth,
+            onDismiss = {
+                pinPromptHost = null
+                pinPromptIsReauth = false
+            },
             onConfirm = { enteredPin ->
                 pinPromptHost = null
+                pinPromptIsReauth = false
+                pendingReauthHost = null
                 host.connectAction(enteredPin)
             }
         )
@@ -1294,6 +1327,7 @@ private fun buildUnifiedHostRows(
 @Composable
 private fun PinPromptDialog(
     hostName: String,
+    isReauth: Boolean = false,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit
 ) {
@@ -1319,7 +1353,7 @@ private fun PinPromptDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = tr("pin.prompt_desc"),
+                    text = tr(if (isReauth) "pin.reauth_desc" else "pin.prompt_desc"),
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )

@@ -74,6 +74,7 @@ let l10nStrings_ru: [String: String] = [
     "a11y.show_pw": "Показать пароль",
     "pin.connect_to": "Подключение к %@",
     "pin.prompt_desc": "Введите 6-значный PIN или пароль доступа с удалённого хоста. После входа устройство будет добавлено в доверенные.",
+    "pin.reauth_desc": "Для восстановления доверия без пароля введите PIN доступа, отображаемый на этом хосте.",
     "pin.field_placeholder": "Введите PIN / пароль доступа",
     "editor.section_host": "Данные хоста",
     "editor.alias_placeholder": "Название (напр., Рабочий MacBook Pro)",

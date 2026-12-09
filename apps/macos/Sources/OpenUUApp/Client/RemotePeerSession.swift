@@ -92,6 +92,8 @@ final class RemotePeerSession: ObservableObject, Identifiable {
     }
 
     var autoOpenFullDesktopOnConnect: Bool = false
+    private var lastConnectUsedEmptyPassword: Bool = false
+    var onReauthPinNeeded: ((RemotePeerSession) -> Void)?
     var showDebugHUD: Bool = false {
         didSet {
             broadcastToSessionProxies(ParentToProxyControl(kind: .setDebugHUD, boolValue: showDebugHUD))
@@ -207,10 +209,14 @@ final class RemotePeerSession: ObservableObject, Identifiable {
                     }
                 } else if msg.hasPrefix("connect failed:") {
                     let rawReason = msg.replacingOccurrences(of: "connect failed:", with: "").trimmingCharacters(in: .whitespaces)
-                    let reason = L10n.translateCoreMessage(rawReason)
+                    let isAuthReauthNeeded = self.lastConnectUsedEmptyPassword && rawReason.contains("设备代码不存在或访问密码错误")
+                    let reason = isAuthReauthNeeded ? L10n.t("status.reauth_pin_needed") : L10n.translateCoreMessage(rawReason)
                     self.cleanupSessionWindows()
                     self.connectingStartedAt = nil
                     self.phase = .error(reason)
+                    if isAuthReauthNeeded {
+                        self.onReauthPinNeeded?(self)
+                    }
                     self.onStateMutated?()
                 } else if msg.contains("disconnected") {
                     self.cleanupSessionWindows()
@@ -641,6 +647,7 @@ final class RemotePeerSession: ObservableObject, Identifiable {
 
     func connect(password: String, autoOpenDesktop: Bool = false) {
         autoOpenFullDesktopOnConnect = autoOpenDesktop
+        lastConnectUsedEmptyPassword = password.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         connectingStartedAt = Date()
         phase = .connecting
         lastLinkTier = nil

@@ -110,6 +110,8 @@ public sealed class RemotePeerSession : ObservableBase, IDisposable
     }
 
     public bool AutoOpenFullDesktopOnConnect { get; set; }
+    private bool _lastConnectUsedEmptyPassword;
+    public Action<RemotePeerSession>? OnReauthPinNeeded { get; set; }
     public uint QualityMode { get; private set; } = 0;
     public bool PreferHevc { get; private set; } = true;
 
@@ -361,11 +363,15 @@ public sealed class RemotePeerSession : ObservableBase, IDisposable
                 }
                 else if (msg.StartsWith("connect failed:", StringComparison.OrdinalIgnoreCase))
                 {
-                    string reason = L10n.TranslateCoreMessage(msg["connect failed:".Length..].Trim());
+                    string rawReason = msg["connect failed:".Length..].Trim();
+                    bool isAuthReauthNeeded = _lastConnectUsedEmptyPassword && rawReason.Contains("设备代码不存在或访问密码错误", StringComparison.Ordinal);
+                    string reason = isAuthReauthNeeded ? L10n.T("sess.reauth_pin_needed") : L10n.TranslateCoreMessage(rawReason);
                     CleanupSessionWindows();
                     ConnectingStartedAtUtc = null;
                     ErrorMessage = reason;
                     Phase = RemoteSessionPhase.Error;
+                    if (isAuthReauthNeeded)
+                        OnReauthPinNeeded?.Invoke(this);
                     OnStateMutated?.Invoke();
                 }
                 else if (msg.Contains("disconnected", StringComparison.OrdinalIgnoreCase))
@@ -610,6 +616,7 @@ public sealed class RemotePeerSession : ObservableBase, IDisposable
     public void Connect(string password, bool autoOpenDesktop = false)
     {
         AutoOpenFullDesktopOnConnect = autoOpenDesktop;
+        _lastConnectUsedEmptyPassword = string.IsNullOrWhiteSpace(password);
         ConnectingStartedAtUtc = DateTime.UtcNow;
         Phase = RemoteSessionPhase.Connecting;
         ErrorMessage = "";

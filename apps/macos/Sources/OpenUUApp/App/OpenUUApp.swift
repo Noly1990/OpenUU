@@ -1019,6 +1019,13 @@ final class AppState: ObservableObject {
         sess.onStatusLog = { [weak self] msg in
             self?.statusLog = msg
         }
+        sess.onReauthPinNeeded = { [weak self] failedSess in
+            guard let self else { return }
+            self.quickConnectTarget = DeviceCodeFormatter.formatInput(failedSess.target)
+            self.quickConnectPassword = ""
+            self.selectedSessionID = failedSess.id
+            self.objectWillChange.send()
+        }
         sess.onConnected = { [weak self] connectedSess, remoteName, remoteDevID in
             guard let self else { return }
             self.clipboardSync.start()

@@ -74,6 +74,7 @@ let l10nStrings_ja: [String: String] = [
     "a11y.show_pw": "パスワードを表示",
     "pin.connect_to": "%@ に接続",
     "pin.prompt_desc": "ホスト側に表示されている6桁の PIN またはアクセスパスワードを入力してください。接続後は自動で信頼済みになります。",
+    "pin.reauth_desc": "パスワードレス信頼を復元するため、ホスト側に表示されているアクセス PIN をもう一度入力してください。",
     "pin.field_placeholder": "PIN / アクセスパスワードを入力",
     "editor.section_host": "ホスト情報",
     "editor.alias_placeholder": "名前（例：職場の MacBook Pro）",
