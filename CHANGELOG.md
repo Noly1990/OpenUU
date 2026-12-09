@@ -4,7 +4,7 @@ This file tracks key updates for each OpenUU release and stays in sync with GitH
 
 本文件记录 OpenUU 各版本的核心更新内容，并与 GitHub Releases 发布说明保持同步。自 `v0.7.15` 起，所有发布说明均同步提供**英文**与**简体中文**版本。
 
-## [v0.9.7-exp.2] - 2026-12-08 (Beta)
+## [v0.9.7-exp.3] - 2026-12-08 (Beta)
 
 ### English
 
