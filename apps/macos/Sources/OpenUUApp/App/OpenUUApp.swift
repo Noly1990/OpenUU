@@ -42,6 +42,7 @@ final class AppState: ObservableObject {
     let probeBridge = OpenUUBridge()
     let diagBridge = OpenUUBridge()
     var updater = AppUpdater()
+    var communityFeed = CommunityFeedManager()
     let captureManager = MultiWindowCaptureManager()
     let inputInjector = InputInjector()
     let sleepPreventer = SleepPreventer()
@@ -374,6 +375,13 @@ final class AppState: ObservableObject {
             self?.prepareForImmediateExit()
         }
         updater.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }.store(in: &updaterCancellables)
+
+        communityFeed.coordURLProvider = { [weak self] in
+            self?.wanCoordURL ?? "https://openuu.1kb.ren"
+        }
+        communityFeed.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }.store(in: &updaterCancellables)
 
@@ -1532,6 +1540,7 @@ final class AppState: ObservableObject {
         didStartBackgroundServices = true
         startDiscovery()
         updater.startScheduledChecks()
+        communityFeed.startScheduledRefresh()
 
         if autoStartHostOnLaunch && !isHostRunning {
             Task { @MainActor [weak self] in

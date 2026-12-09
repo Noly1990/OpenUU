@@ -38,6 +38,7 @@ public sealed class UserPrefsModel
     public string SkippedUpdateVersion { get; set; } = "";
     public string AppLanguage { get; set; } = "system";
     public bool? AutoStartHostOnLaunch { get; set; } = null;
+    public List<string> ReadAnnouncementIds { get; set; } = new();
 }
 
 /// <summary>
@@ -53,6 +54,7 @@ public sealed class AppState : ObservableBase, IDisposable
     public OpenUUBridge ProbeBridge { get; }
     public OpenUUBridge DiagBridge { get; }
     public AppUpdater Updater { get; } = new();
+    public CommunityFeedManager CommunityFeed { get; } = new();
     public MultiWindowCaptureManager CaptureManager { get; } = new();
     public MobileViewportCoordinator MobileViewport { get; } = new();
     public InputInjector InputInjector { get; } = new();
@@ -672,6 +674,14 @@ public sealed class AppState : ObservableBase, IDisposable
         Updater.PropertyChanged += (_, _) => System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => StateMutated?.Invoke());
         Updater.RefreshStatusFromPrefs();
 
+        CommunityFeed.CoordUrlProvider = () => WanCoordUrl;
+        CommunityFeed.OnReadIdsChanged = ids =>
+        {
+            _prefs.ReadAnnouncementIds = ids;
+            SavePrefs();
+        };
+        CommunityFeed.FeedUpdated += () => System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => StateMutated?.Invoke());
+
         ProbeBridge.OnProbeResults = results =>
         {
             System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
@@ -724,6 +734,7 @@ public sealed class AppState : ObservableBase, IDisposable
         Updater.Channel = UpdateChannelExtensions.FromCode(_prefs.UpdateChannel);
         Updater.LastCheckEpochSeconds = _prefs.LastUpdateCheckEpoch;
         Updater.SkippedVersion = _prefs.SkippedUpdateVersion ?? "";
+        CommunityFeed.LoadReadIds(_prefs.ReadAnnouncementIds);
         L10n.Initialize(_prefs.AppLanguage);
         SavePrefs();
     }
@@ -2319,6 +2330,7 @@ public sealed class AppState : ObservableBase, IDisposable
         ClipboardSync.Stop();
         NotificationMonitor.Dispose();
         ClientNotificationManager.Dispose();
+        CommunityFeed.Dispose();
         CaptureManager.AudioStreamer.Dispose();
         CaptureManager.Dispose();
         InputInjector.Dispose();

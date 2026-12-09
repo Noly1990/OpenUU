@@ -1,0 +1,141 @@
+{
+  "schema_version": 1,
+  "refresh_interval_sec": 1800,
+  "updated_at": "2026-12-09T01:55:00Z",
+  "locales": {
+    "zh-Hans": {
+      "group_chat": {
+        "enabled": true,
+        "entry_title": "加入群聊",
+        "entry_subtitle": "OpenUU 1群（微信）",
+        "entry_image_path": "",
+        "modal_title": "加入 OpenUU 官方交流群",
+        "modal_subtitle": "使用交流、问题反馈与新版本抢先体验",
+        "tabs": [
+          {
+            "id": "wechat",
+            "label": "微信群",
+            "title": "OpenUU 1群",
+            "description": "使用微信扫描下方二维码加入交流群。",
+            "image_path": "wechat-group.png",
+            "copy_label": "",
+            "copy_value": "",
+            "action_label": "",
+            "action_url": ""
+          }
+        ]
+      },
+      "announcements": {
+        "enabled": true,
+        "entry_title": "公告",
+        "entry_image_path": "",
+        "items": [
+          {
+            "id": "2026-12-09-community-rules-zh",
+            "title": "OpenUU 官方社群正式启用及群规说明",
+            "summary": "官方交流群现已开放，加群前请阅读并遵守社群规则。",
+            "body": "### OpenUU 官方社群正式启用\n\n欢迎点击左下角「加入群聊」加入 OpenUU 官方交流群！为了维护良好、高效的交流氛围，请大家务必遵守以下群规：\n\n#### 欢迎讨论\n- **OpenUU 相关**：使用交流、功能建议、Bug 反馈与新版本体验\n- **AI 相关**：AI 工具、开发实践与前沿技术分享\n\n#### 禁止内容\n- 禁止骂人、人身攻击或引战\n- 禁止讨论时政话题\n- 禁止刷屏、无意义灌水或乱发广告\n- 禁止讨论代理工具（🪜）等敏感内容\n- 严禁一切黄、赌、毒及其他违法违规内容\n\n#### 提问小贴士\n> 开发者个人精力有限，遇到问题前请先**自行使用 AI 或搜索排查**；若仍未解决，欢迎带上系统版本、报错信息或复现步骤在群里反馈，这样能更快帮你定位。\n\n*注：违反群规者经多次提醒仍不改正的，将被请出群聊，感谢理解与配合！*",
+            "image_path": "",
+            "link_label": "",
+            "link_url": "",
+            "published_at": "2026-12-09T01:55:00Z",
+            "pinned": true
+          }
+        ]
+      }
+    },
+    "zh-Hant": {
+      "group_chat": {
+        "enabled": true,
+        "entry_title": "加入群組",
+        "entry_subtitle": "微信 / WhatsApp 社群",
+        "entry_image_path": "",
+        "modal_title": "加入 OpenUU 官方社群",
+        "modal_subtitle": "使用交流、問題回報與新版本搶先體驗",
+        "tabs": [
+          {
+            "id": "wechat",
+            "label": "微信群",
+            "title": "OpenUU 1群",
+            "description": "使用微信掃描下方 QR Code 加入交流群。",
+            "image_path": "wechat-group.png",
+            "copy_label": "",
+            "copy_value": "",
+            "action_label": "",
+            "action_url": ""
+          },
+          {
+            "id": "whatsapp",
+            "label": "WhatsApp",
+            "title": "OpenUU GROUP1",
+            "description": "使用 WhatsApp 掃描下方 QR Code 或點擊按鈕加入群組。",
+            "image_path": "whatsapp-group.png",
+            "copy_label": "",
+            "copy_value": "",
+            "action_label": "加入 WhatsApp 群組",
+            "action_url": "https://chat.whatsapp.com/Kk9TbzHTDm49uEUJqeO4ZI"
+          }
+        ]
+      },
+      "announcements": {
+        "enabled": true,
+        "entry_title": "公告",
+        "entry_image_path": "",
+        "items": [
+          {
+            "id": "2026-12-09-community-rules-zh-hant",
+            "title": "OpenUU 官方社群正式啟用與群規說明",
+            "summary": "官方交流群現已開放，入群前請閱讀並遵守社群規範。",
+            "body": "### OpenUU 官方社群正式啟用\n\n歡迎點擊左下角「加入群組」加入 OpenUU 官方社群！為了維護良好、高效的交流環境，請大家務必遵守以下規則：\n\n#### 歡迎討論\n- **OpenUU 相關**：使用交流、功能建議、問題回報與新版本體驗\n- **AI 相關**：AI 工具、開發實踐與技術分享\n\n#### 禁止內容\n- 禁止辱罵、人身攻擊或引戰\n- 禁止討論時政話題\n- 禁止洗版、無意義灌水或發佈廣告\n- 禁止討論代理／翻牆工具（🪜）等敏感內容\n- 嚴禁任何黃、賭、毒及其他違法違規內容\n\n#### 發問小提醒\n> 開發者個人精力有限，遇到問題前請先**自行詢問 AI 或搜尋排查**；若仍無法解決，歡迎附上系統版本、錯誤訊息或重現步驟在群內回報，方便更快協助定位。\n\n*註：違反群規者經多次提醒仍未改善，將被請出群組，感謝理解與配合！*",
+            "image_path": "",
+            "link_label": "",
+            "link_url": "",
+            "published_at": "2026-12-09T01:55:00Z",
+            "pinned": true
+          }
+        ]
+      }
+    },
+    "en": {
+      "group_chat": {
+        "enabled": true,
+        "entry_title": "Community",
+        "entry_subtitle": "OpenUU GROUP1 (WhatsApp)",
+        "entry_image_path": "",
+        "modal_title": "Join OpenUU Community",
+        "modal_subtitle": "Get support, share feedback, and preview upcoming releases",
+        "tabs": [
+          {
+            "id": "whatsapp",
+            "label": "WhatsApp",
+            "title": "OpenUU GROUP1",
+            "description": "Scan the QR code below with WhatsApp or click the button to join our community group.",
+            "image_path": "whatsapp-group.png",
+            "copy_label": "",
+            "copy_value": "",
+            "action_label": "Join WhatsApp Group",
+            "action_url": "https://chat.whatsapp.com/Kk9TbzHTDm49uEUJqeO4ZI"
+          }
+        ]
+      },
+      "announcements": {
+        "enabled": true,
+        "entry_title": "Announcements",
+        "entry_image_path": "",
+        "items": [
+          {
+            "id": "2026-12-09-community-rules-en",
+            "title": "OpenUU Official Community is Now Open — Group Rules",
+            "summary": "Join our official community group and please follow the community guidelines.",
+            "body": "### OpenUU Official Community is Now Open\n\nClick **Community** in the bottom-left sidebar to join our official group! To keep the community welcoming and productive, please follow these rules:\n\n#### Welcome Topics\n- **OpenUU**: Usage tips, feature suggestions, bug reports, and release feedback\n- **AI**: AI tools, workflows, and related technical discussions\n\n#### Strictly Prohibited\n- No insults, harassment, or personal attacks\n- No political discussions\n- No spamming, flooding, or unsolicited ads\n- No discussions about VPNs / proxy circumvention tools (🪜) or other sensitive topics\n- Zero tolerance for NSFW/pornography, gambling, drugs, or any illegal content\n\n#### Before Asking a Question\n> Maintainer bandwidth is limited. Please **try asking an AI assistant or searching first** before posting. If you're still stuck, share your OS version, error details, or steps to reproduce so we can help faster.\n\n*Note: Members who repeatedly violate the rules after warnings will be removed from the group. Thank you for your cooperation!*",
+            "image_path": "",
+            "link_label": "",
+            "link_url": "",
+            "published_at": "2026-12-09T01:55:00Z",
+            "pinned": true
+          }
+        ]
+      }
+    }
+  }
+}

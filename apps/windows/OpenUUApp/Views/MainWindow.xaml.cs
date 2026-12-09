@@ -111,6 +111,7 @@ public partial class MainWindow : Window
         {
             _state.StartDiscovery();
             _state.Updater.StartScheduledChecks();
+            _state.CommunityFeed.StartScheduledRefresh();
             SyncAllFromState();
             RefreshLogsBox();
         };
@@ -405,6 +406,30 @@ public partial class MainWindow : Window
             SidebarUpdatePillBtn.Visibility = hasUpd ? Visibility.Visible : Visibility.Collapsed;
             if (hasUpd && _state.Updater.ReleaseInfo != null)
                 SidebarUpdatePillBtn.Content = L10n.F("sidebar.update_pill", _state.Updater.ReleaseInfo.TagName);
+
+            // Community Group Chat & Announcements Sidebar Strip
+            var commFeed = _state.CommunityFeed.Feed;
+            bool showGroupBtn = commFeed == null || (commFeed.GroupChat.Enabled && commFeed.GroupChat.Tabs.Count > 0);
+            bool showAnnBtn = commFeed == null || commFeed.Announcements.Enabled;
+
+            string groupEntryTitle = !string.IsNullOrWhiteSpace(commFeed?.GroupChat?.EntryTitle)
+                ? commFeed!.GroupChat.EntryTitle
+                : L10n.T("community.join_group");
+            SidebarGroupChatBtn.Visibility = showGroupBtn ? Visibility.Visible : Visibility.Collapsed;
+            SidebarGroupChatBtn.Tag = groupEntryTitle;
+            SidebarGroupChatBtn.ToolTip = !string.IsNullOrWhiteSpace(commFeed?.GroupChat?.EntrySubtitle)
+                ? commFeed!.GroupChat.EntrySubtitle
+                : groupEntryTitle;
+
+            string annEntryTitle = !string.IsNullOrWhiteSpace(commFeed?.Announcements?.EntryTitle)
+                ? commFeed!.Announcements.EntryTitle
+                : L10n.T("community.announcements");
+            SidebarAnnouncementsBtn.Visibility = showAnnBtn ? Visibility.Visible : Visibility.Collapsed;
+            SidebarAnnouncementsBtn.Tag = annEntryTitle;
+            SidebarAnnouncementsBtn.Content = _state.CommunityFeed.HasUnreadAnnouncement
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            SidebarAnnouncementsBtn.ToolTip = _state.CommunityFeed.LatestAnnouncement?.Title ?? annEntryTitle;
 
             SettingsUpdateSummaryText.Text = $"  ·  {_state.Updater.StatusSummary}";
             SettingsUpdateSummaryText.Foreground = hasUpd
@@ -1908,6 +1933,35 @@ public partial class MainWindow : Window
     }
 
     private void OpenUpdateDialogBtn_Click(object sender, RoutedEventArgs e) => ShowSoftwareUpdateDialog();
+
+    private GroupChatDialog? _activeGroupChatDialog;
+    private AnnouncementsDialog? _activeAnnouncementsDialog;
+
+    private void OpenGroupChatBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeGroupChatDialog != null)
+        {
+            _activeGroupChatDialog.Activate();
+            return;
+        }
+        var dlg = new GroupChatDialog(_state.CommunityFeed) { Owner = this };
+        _activeGroupChatDialog = dlg;
+        dlg.Closed += (_, _) => _activeGroupChatDialog = null;
+        dlg.Show();
+    }
+
+    private void OpenAnnouncementsBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeAnnouncementsDialog != null)
+        {
+            _activeAnnouncementsDialog.Activate();
+            return;
+        }
+        var dlg = new AnnouncementsDialog(_state.CommunityFeed) { Owner = this };
+        _activeAnnouncementsDialog = dlg;
+        dlg.Closed += (_, _) => _activeAnnouncementsDialog = null;
+        dlg.Show();
+    }
 
     private async void CheckUpdatesNowBtn_Click(object sender, RoutedEventArgs e)
     {

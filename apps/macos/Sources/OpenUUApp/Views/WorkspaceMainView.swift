@@ -147,6 +147,12 @@ private struct WorkspaceBodyView: View {
         .sheet(isPresented: $state.updater.showingUpdateSheet) {
             SoftwareUpdateSheet(updater: state.updater)
         }
+        .sheet(isPresented: $state.communityFeed.showingGroupChatSheet) {
+            GroupChatSheet(manager: state.communityFeed)
+        }
+        .sheet(isPresented: $state.communityFeed.showingAnnouncementsSheet) {
+            AnnouncementsSheet(manager: state.communityFeed)
+        }
     }
 
     // MARK: - Left Sidebar Navigation Rail (ToDesk / UU远程 Style)
@@ -253,6 +259,9 @@ private struct WorkspaceBodyView: View {
             }
 
             Spacer()
+
+            // Community Group Chat & Announcements strip
+            SidebarCommunityBar(manager: state.communityFeed)
 
             // Live Global Status Card at bottom of sidebar
             VStack(alignment: .leading, spacing: 7) {

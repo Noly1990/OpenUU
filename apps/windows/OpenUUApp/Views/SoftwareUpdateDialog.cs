@@ -758,7 +758,7 @@ public sealed class SoftwareUpdateDialog : Window
         };
     }
 
-    private static FlowDocument BuildMarkdownDocument(string markdown)
+    internal static FlowDocument BuildMarkdownDocument(string markdown)
     {
         var textPrimary = (SolidColorBrush)System.Windows.Application.Current.FindResource("TextPrimary");
         var textSecondary = (SolidColorBrush)System.Windows.Application.Current.FindResource("TextSecondary");

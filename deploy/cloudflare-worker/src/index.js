@@ -850,6 +850,421 @@ async function handleR2Download(request, subpath, env, ctx) {
   return resp;
 }
 
+const COMMUNITY_CONFIG_R2_KEY = "community/config.json";
+const COMMUNITY_ASSETS_R2_PREFIX = "community/assets/";
+const COMMUNITY_DEFAULT_REFRESH_SEC = 1800; // 30 minutes (relative per-client countdown)
+const SAFE_COMMUNITY_ASSET_SEGMENT_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+
+const DEFAULT_COMMUNITY_CONFIG = {
+  schema_version: 1,
+  refresh_interval_sec: COMMUNITY_DEFAULT_REFRESH_SEC,
+  updated_at: "2026-12-09T00:00:00Z",
+  locales: {
+    "zh-Hans": {
+      group_chat: {
+        enabled: true,
+        entry_title: "加入群聊",
+        entry_subtitle: "OpenUU 1群（微信）",
+        entry_image_path: "",
+        modal_title: "加入 OpenUU 官方交流群",
+        modal_subtitle: "使用交流、问题反馈与新版本抢先体验",
+        tabs: [
+          {
+            id: "wechat",
+            label: "微信群",
+            title: "OpenUU 1群",
+            description: "使用微信扫描下方二维码加入交流群。",
+            image_path: "wechat-group.png",
+            copy_label: "",
+            copy_value: "",
+            action_label: "",
+            action_url: "",
+          },
+        ],
+      },
+      announcements: {
+        enabled: true,
+        entry_title: "公告",
+        entry_image_path: "",
+        items: [
+          {
+            id: "2026-12-09-community-rules-zh",
+            title: "OpenUU 官方社群正式启用及群规说明",
+            summary: "官方交流群现已开放，加群前请阅读并遵守社群规则。",
+            body: "### OpenUU 官方社群正式启用\n\n欢迎点击左下角「加入群聊」加入 OpenUU 官方交流群！为了维护良好、高效的交流氛围，请大家务必遵守以下群规：\n\n#### 欢迎讨论\n- **OpenUU 相关**：使用交流、功能建议、Bug 反馈与新版本体验\n- **AI 相关**：AI 工具、开发实践与前沿技术分享\n\n#### 禁止内容\n- 禁止骂人、人身攻击或引战\n- 禁止讨论时政话题\n- 禁止刷屏、无意义灌水或乱发广告\n- 禁止讨论代理工具（🪜）等敏感内容\n- 严禁一切黄、赌、毒及其他违法违规内容\n\n#### 提问小贴士\n> 开发者个人精力有限，遇到问题前请先**自行使用 AI 或搜索排查**；若仍未解决，欢迎带上系统版本、报错信息或复现步骤在群里反馈，这样能更快帮你定位。\n\n*注：违反群规者经多次提醒仍不改正的，将被请出群聊，感谢理解与配合！*",
+            image_path: "",
+            link_label: "",
+            link_url: "",
+            published_at: "2026-12-09T01:55:00Z",
+            pinned: true,
+          },
+        ],
+      },
+    },
+    "zh-Hant": {
+      group_chat: {
+        enabled: true,
+        entry_title: "加入群組",
+        entry_subtitle: "微信 / WhatsApp 社群",
+        entry_image_path: "",
+        modal_title: "加入 OpenUU 官方社群",
+        modal_subtitle: "使用交流、問題回報與新版本搶先體驗",
+        tabs: [
+          {
+            id: "wechat",
+            label: "微信群",
+            title: "OpenUU 1群",
+            description: "使用微信掃描下方 QR Code 加入交流群。",
+            image_path: "wechat-group.png",
+            copy_label: "",
+            copy_value: "",
+            action_label: "",
+            action_url: "",
+          },
+          {
+            id: "whatsapp",
+            label: "WhatsApp",
+            title: "OpenUU GROUP1",
+            description: "使用 WhatsApp 掃描下方 QR Code 或點擊按鈕加入群組。",
+            image_path: "whatsapp-group.png",
+            copy_label: "",
+            copy_value: "",
+            action_label: "加入 WhatsApp 群組",
+            action_url: "https://chat.whatsapp.com/Kk9TbzHTDm49uEUJqeO4ZI",
+          },
+        ],
+      },
+      announcements: {
+        enabled: true,
+        entry_title: "公告",
+        entry_image_path: "",
+        items: [
+          {
+            id: "2026-12-09-community-rules-zh-hant",
+            title: "OpenUU 官方社群正式啟用與群規說明",
+            summary: "官方交流群現已開放，入群前請閱讀並遵守社群規範。",
+            body: "### OpenUU 官方社群正式啟用\n\n歡迎點擊左下角「加入群組」加入 OpenUU 官方社群！為了維護良好、高效的交流環境，請大家務必遵守以下規則：\n\n#### 歡迎討論\n- **OpenUU 相關**：使用交流、功能建議、問題回報與新版本體驗\n- **AI 相關**：AI 工具、開發實踐與技術分享\n\n#### 禁止內容\n- 禁止辱罵、人身攻擊或引戰\n- 禁止討論時政話題\n- 禁止洗版、無意義灌水或發佈廣告\n- 禁止討論代理／翻牆工具（🪜）等敏感內容\n- 嚴禁任何黃、賭、毒及其他違法違規內容\n\n#### 發問小提醒\n> 開發者個人精力有限，遇到問題前請先**自行詢問 AI 或搜尋排查**；若仍無法解決，歡迎附上系統版本、錯誤訊息或重現步驟在群內回報，方便更快協助定位。\n\n*註：違反群規者經多次提醒仍未改善，將被請出群組，感謝理解與配合！*",
+            image_path: "",
+            link_label: "",
+            link_url: "",
+            published_at: "2026-12-09T01:55:00Z",
+            pinned: true,
+          },
+        ],
+      },
+    },
+    en: {
+      group_chat: {
+        enabled: true,
+        entry_title: "Community",
+        entry_subtitle: "OpenUU GROUP1 (WhatsApp)",
+        entry_image_path: "",
+        modal_title: "Join OpenUU Community",
+        modal_subtitle: "Get support, share feedback, and preview upcoming releases",
+        tabs: [
+          {
+            id: "whatsapp",
+            label: "WhatsApp",
+            title: "OpenUU GROUP1",
+            description: "Scan the QR code below with WhatsApp or click the button to join our community group.",
+            image_path: "whatsapp-group.png",
+            copy_label: "",
+            copy_value: "",
+            action_label: "Join WhatsApp Group",
+            action_url: "https://chat.whatsapp.com/Kk9TbzHTDm49uEUJqeO4ZI",
+          },
+        ],
+      },
+      announcements: {
+        enabled: true,
+        entry_title: "Announcements",
+        entry_image_path: "",
+        items: [
+          {
+            id: "2026-12-09-community-rules-en",
+            title: "OpenUU Official Community is Now Open — Group Rules",
+            summary: "Join our official community group and please follow the community guidelines.",
+            body: "### OpenUU Official Community is Now Open\n\nClick **Community** in the bottom-left sidebar to join our official group! To keep the community welcoming and productive, please follow these rules:\n\n#### Welcome Topics\n- **OpenUU**: Usage tips, feature suggestions, bug reports, and release feedback\n- **AI**: AI tools, workflows, and related technical discussions\n\n#### Strictly Prohibited\n- No insults, harassment, or personal attacks\n- No political discussions\n- No spamming, flooding, or unsolicited ads\n- No discussions about VPNs / proxy circumvention tools (🪜) or other sensitive topics\n- Zero tolerance for NSFW/pornography, gambling, drugs, or any illegal content\n\n#### Before Asking a Question\n> Maintainer bandwidth is limited. Please **try asking an AI assistant or searching first** before posting. If you're still stuck, share your OS version, error details, or steps to reproduce so we can help faster.\n\n*Note: Members who repeatedly violate the rules after warnings will be removed from the group. Thank you for your cooperation!*",
+            image_path: "",
+            link_label: "",
+            link_url: "",
+            published_at: "2026-12-09T01:55:00Z",
+            pinned: true,
+          },
+        ],
+      },
+    },
+  },
+};
+
+function guessCommunityAssetContentType(path) {
+  const lower = path.toLowerCase();
+  if (lower.endsWith(".png")) return "image/png";
+  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+  if (lower.endsWith(".webp")) return "image/webp";
+  if (lower.endsWith(".gif")) return "image/gif";
+  if (lower.endsWith(".svg")) return "image/svg+xml";
+  if (lower.endsWith(".avif")) return "image/avif";
+  if (lower.endsWith(".json")) return "application/json; charset=utf-8";
+  return "application/octet-stream";
+}
+
+function parseCommunityAssetPath(rawSubpath) {
+  const cleaned = String(rawSubpath || "").replace(/^\/+|\/+$/g, "");
+  if (!cleaned) return null;
+  const segments = cleaned.split("/");
+  if (segments.length > 4) return null;
+  const decoded = [];
+  for (const seg of segments) {
+    let part;
+    try {
+      part = decodeURIComponent(seg);
+    } catch {
+      return null;
+    }
+    if (!part || part === "." || part === ".." || !SAFE_COMMUNITY_ASSET_SEGMENT_RE.test(part)) {
+      return null;
+    }
+    decoded.push(part);
+  }
+  return decoded.join("/");
+}
+
+function resolveCommunityAssetUrl(rawUrl, rawPath, origin, r2PublicBase) {
+  const direct = typeof rawUrl === "string" ? rawUrl.trim() : "";
+  if (direct && (direct.startsWith("https://") || direct.startsWith("http://"))) {
+    return direct;
+  }
+  const rel = parseCommunityAssetPath(typeof rawPath === "string" ? rawPath : direct);
+  if (!rel) return null;
+  const encPath = rel
+    .split("/")
+    .map((s) => encodeURIComponent(s))
+    .join("/");
+  if (r2PublicBase) {
+    return `${r2PublicBase}/${COMMUNITY_ASSETS_R2_PREFIX}${encPath}`;
+  }
+  return `${origin}/v1/assets/${encPath}`;
+}
+
+function normalizeLangTag(raw) {
+  const clean = String(raw || "").trim().replace(/_/g, "-");
+  return clean || "en";
+}
+
+function selectLocaleConfig(localesMap, requestedLang) {
+  if (!localesMap || typeof localesMap !== "object") {
+    return { resolvedLang: "en", localeData: DEFAULT_COMMUNITY_CONFIG.locales.en };
+  }
+  const keyLookup = new Map();
+  for (const k of Object.keys(localesMap)) {
+    keyLookup.set(k.toLowerCase(), k);
+  }
+
+  const norm = normalizeLangTag(requestedLang).toLowerCase();
+  const candidates = [norm];
+  if (norm === "zh-cn" || norm === "zh-sg" || norm === "zh") {
+    candidates.push("zh-hans");
+  } else if (norm === "zh-tw" || norm === "zh-hk" || norm === "zh-mo") {
+    candidates.push("zh-hant", "zh-hans");
+  } else if (norm.startsWith("zh-hant")) {
+    candidates.push("zh-hant", "zh-hans");
+  } else if (norm.startsWith("zh")) {
+    candidates.push("zh-hans");
+  } else if (norm.includes("-")) {
+    candidates.push(norm.split("-")[0]);
+  }
+  candidates.push("en", "default");
+
+  for (const cand of candidates) {
+    const matchedKey = keyLookup.get(cand);
+    if (matchedKey && localesMap[matchedKey] && typeof localesMap[matchedKey] === "object") {
+      return { resolvedLang: matchedKey, localeData: localesMap[matchedKey] };
+    }
+  }
+
+  const firstKey = Object.keys(localesMap)[0];
+  if (firstKey && localesMap[firstKey]) {
+    return { resolvedLang: firstKey, localeData: localesMap[firstKey] };
+  }
+  return { resolvedLang: "en", localeData: DEFAULT_COMMUNITY_CONFIG.locales.en };
+}
+
+function sanitizeOptionalString(v) {
+  if (typeof v !== "string") return null;
+  const trimmed = v.trim();
+  return trimmed ? trimmed : null;
+}
+
+async function handleCommunityAsset(request, subpath, env, ctx) {
+  if (!env.RELEASES_R2) {
+    return jsonResponse({ error: "r2_not_configured" }, 503);
+  }
+  const relPath = parseCommunityAssetPath(subpath);
+  if (!relPath) {
+    return jsonResponse({ error: "invalid_asset_path" }, 400);
+  }
+  const key = `${COMMUNITY_ASSETS_R2_PREFIX}${relPath}`;
+
+  const cache = caches.default;
+  const cacheKey = new Request(request.url, { method: "GET" });
+  if (request.method === "GET") {
+    const cached = await cache.match(cacheKey);
+    if (cached) return cached;
+  }
+
+  if (request.method === "HEAD") {
+    const head = await env.RELEASES_R2.head(key);
+    if (!head) {
+      return jsonResponse({ error: "asset_not_found" }, 404);
+    }
+    const headers = new Headers();
+    head.writeHttpMetadata(headers);
+    if (!headers.has("content-type")) {
+      headers.set("content-type", guessCommunityAssetContentType(relPath));
+    }
+    headers.set("content-length", String(head.size));
+    if (head.httpEtag) headers.set("etag", head.httpEtag);
+    headers.set("cache-control", "public, max-age=3600");
+    headers.set("access-control-allow-origin", "*");
+    return new Response(null, { status: 200, headers });
+  }
+
+  const obj = await env.RELEASES_R2.get(key);
+  if (!obj) {
+    return jsonResponse({ error: "asset_not_found" }, 404);
+  }
+
+  const headers = new Headers();
+  obj.writeHttpMetadata(headers);
+  if (!headers.has("content-type")) {
+    headers.set("content-type", guessCommunityAssetContentType(relPath));
+  }
+  headers.set("content-length", String(obj.size));
+  if (obj.httpEtag) headers.set("etag", obj.httpEtag);
+  headers.set("cache-control", "public, max-age=3600");
+  headers.set("access-control-allow-origin", "*");
+  headers.set("access-control-allow-methods", "GET, HEAD, OPTIONS");
+
+  const resp = new Response(obj.body, { status: 200, headers });
+  if (obj.size <= 16 * 1024 * 1024 && ctx?.waitUntil) {
+    ctx.waitUntil(cache.put(cacheKey, resp.clone()));
+  }
+  return resp;
+}
+
+async function handleCommunityFeed(request, reqUrl, env, ctx) {
+  const requestedLang = normalizeLangTag(reqUrl?.searchParams?.get("lang") || "en");
+  const forceRefresh = reqUrl?.searchParams?.get("refresh") === "1";
+
+  const cache = caches.default;
+  const cacheKey = new Request(`${reqUrl.origin}/v1/community?lang=${encodeURIComponent(requestedLang.toLowerCase())}`, {
+    method: "GET",
+  });
+  if (!forceRefresh) {
+    const cached = await cache.match(cacheKey);
+    if (cached) return cached;
+  }
+
+  let rawConfig = DEFAULT_COMMUNITY_CONFIG;
+  let source = "default";
+  if (env?.RELEASES_R2) {
+    try {
+      const obj = await env.RELEASES_R2.get(COMMUNITY_CONFIG_R2_KEY);
+      if (obj) {
+        const parsed = await obj.json();
+        if (parsed && typeof parsed === "object" && parsed.locales && typeof parsed.locales === "object") {
+          rawConfig = parsed;
+          source = "r2";
+        }
+      }
+    } catch {
+      // Fallback to built-in default config when R2 JSON is missing or malformed
+    }
+  }
+
+  const isWranglerLocal = reqUrl?.protocol === "http:" && reqUrl?.hostname === "openuu.1kb.ren";
+  const origin = isWranglerLocal ? "http://127.0.0.1:8787" : (reqUrl?.origin || "https://openuu.1kb.ren");
+  const r2PublicBase = String(env?.R2_PUBLIC_BASE_URL || "").replace(/\/+$/, "");
+  const { resolvedLang, localeData } = selectLocaleConfig(rawConfig.locales, requestedLang);
+
+  const rawGroup = localeData?.group_chat && typeof localeData.group_chat === "object" ? localeData.group_chat : {};
+  const rawTabs = Array.isArray(rawGroup.tabs) ? rawGroup.tabs : [];
+  const tabs = rawTabs
+    .filter((t) => t && typeof t === "object")
+    .map((t, idx) => ({
+      id: sanitizeOptionalString(t.id) || `tab-${idx + 1}`,
+      label: sanitizeOptionalString(t.label) || `Tab ${idx + 1}`,
+      title: sanitizeOptionalString(t.title) || sanitizeOptionalString(t.label) || "",
+      description: sanitizeOptionalString(t.description) || "",
+      image_url: resolveCommunityAssetUrl(t.image_url, t.image_path, origin, r2PublicBase),
+      copy_label: sanitizeOptionalString(t.copy_label),
+      copy_value: sanitizeOptionalString(t.copy_value),
+      action_label: sanitizeOptionalString(t.action_label),
+      action_url: sanitizeOptionalString(t.action_url),
+    }));
+
+  const rawAnn = localeData?.announcements && typeof localeData.announcements === "object" ? localeData.announcements : {};
+  const rawItems = Array.isArray(rawAnn.items) ? rawAnn.items : [];
+  const items = rawItems
+    .filter((a) => a && typeof a === "object" && sanitizeOptionalString(a.id) && sanitizeOptionalString(a.title))
+    .map((a) => ({
+      id: sanitizeOptionalString(a.id),
+      title: sanitizeOptionalString(a.title),
+      summary: sanitizeOptionalString(a.summary) || "",
+      body: typeof a.body === "string" ? a.body : "",
+      image_url: resolveCommunityAssetUrl(a.image_url, a.image_path, origin, r2PublicBase),
+      link_label: sanitizeOptionalString(a.link_label),
+      link_url: sanitizeOptionalString(a.link_url),
+      published_at: sanitizeOptionalString(a.published_at) || "",
+      pinned: Boolean(a.pinned),
+    }));
+
+  const refreshIntervalSec = Math.max(
+    300,
+    Number(rawConfig.refresh_interval_sec || COMMUNITY_DEFAULT_REFRESH_SEC) || COMMUNITY_DEFAULT_REFRESH_SEC
+  );
+
+  const payload = {
+    schema_version: Number(rawConfig.schema_version || 1),
+    source,
+    requested_lang: requestedLang,
+    resolved_lang: resolvedLang,
+    refresh_interval_sec: refreshIntervalSec,
+    updated_at: sanitizeOptionalString(rawConfig.updated_at) || "",
+    group_chat: {
+      enabled: rawGroup.enabled !== false && tabs.length > 0,
+      entry_title: sanitizeOptionalString(rawGroup.entry_title) || "",
+      entry_subtitle: sanitizeOptionalString(rawGroup.entry_subtitle) || "",
+      entry_image_url: resolveCommunityAssetUrl(rawGroup.entry_image_url, rawGroup.entry_image_path, origin, r2PublicBase),
+      modal_title: sanitizeOptionalString(rawGroup.modal_title) || "",
+      modal_subtitle: sanitizeOptionalString(rawGroup.modal_subtitle) || "",
+      tabs,
+    },
+    announcements: {
+      enabled: rawAnn.enabled !== false,
+      entry_title: sanitizeOptionalString(rawAnn.entry_title) || "",
+      entry_image_url: resolveCommunityAssetUrl(rawAnn.entry_image_url, rawAnn.entry_image_path, origin, r2PublicBase),
+      items,
+    },
+  };
+
+  const resp = new Response(JSON.stringify(payload), {
+    status: 200,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "public, max-age=60",
+      "access-control-allow-origin": "*",
+      "access-control-allow-methods": "GET, HEAD, OPTIONS",
+    },
+  });
+
+  if (!forceRefresh && ctx?.waitUntil) {
+    ctx.waitUntil(cache.put(cacheKey, resp.clone()));
+  }
+  return resp;
+}
+
 async function handleLatestRelease(reqUrl, env) {
   try {
     const forceRefresh = reqUrl?.searchParams?.get("refresh") === "1";
@@ -995,6 +1410,14 @@ export default {
 
     if ((request.method === "GET" || request.method === "HEAD") && path.startsWith("/v1/r2/")) {
       return handleR2Download(request, path.slice("/v1/r2/".length), env, ctx);
+    }
+
+    if (request.method === "GET" && path === "/v1/community") {
+      return handleCommunityFeed(request, url, env, ctx);
+    }
+
+    if ((request.method === "GET" || request.method === "HEAD") && path.startsWith("/v1/assets/")) {
+      return handleCommunityAsset(request, path.slice("/v1/assets/".length), env, ctx);
     }
 
     if (request.method === "POST" && path === "/v1/register") {
