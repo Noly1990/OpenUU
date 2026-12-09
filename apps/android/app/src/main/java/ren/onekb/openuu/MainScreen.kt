@@ -1209,10 +1209,18 @@ private fun buildUnifiedHostRows(
                 trustedPeer = trusted,
                 lanPeer = peer,
                 connectAction = { pin ->
-                    if (peer.primaryAddress.isNotBlank()) {
+                    val smartTarget = peer.deviceCode.takeIf { it.filter(Char::isDigit).length == 9 }
+                        ?: peer.endpointId.takeIf { it.isNotBlank() }
+                        ?: book?.target?.takeIf { it.isNotBlank() }
+                        ?: trusted?.connectTarget?.takeIf { it.isNotBlank() }
+                        ?: peer.deviceId.takeIf { it.isNotBlank() }
+                        ?: peer.primaryAddress
+                    if (smartTarget.isNotBlank()) {
+                        // Prefer connectSmart so LAN direct (<2ms) is tried first and seamlessly
+                        // falls back to Iroh P2P/Relay if LAN UDP is blocked or multi-NIC (#33).
+                        viewModel.connectSmart(smartTarget, peer.port, pin)
+                    } else if (peer.primaryAddress.isNotBlank()) {
                         viewModel.connectDirect(peer.primaryAddress, peer.port, pin)
-                    } else {
-                        viewModel.connectSmart(peer.deviceCode.ifBlank { peer.deviceId }, peer.port, pin)
                     }
                 }
             )

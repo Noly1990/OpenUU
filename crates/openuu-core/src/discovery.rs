@@ -9,6 +9,7 @@ use tracing::{debug, warn};
 use crate::error::{OpenUUError, Result};
 use crate::identity::normalize_device_code;
 use crate::protocol::PROTOCOL_VERSION;
+use crate::wan::{local_private_ipv4s, shares_ipv4_lan_subnet};
 
 pub const SERVICE_TYPE: &str = "_openuu._udp.local.";
 
@@ -141,7 +142,10 @@ impl DiscoveryService {
                             .get_property_val_str("pk")
                             .unwrap_or_default()
                             .to_string();
-                        let addresses: Vec<IpAddr> = info.get_addresses().iter().copied().collect();
+                        let raw_addresses: Vec<IpAddr> =
+                            info.get_addresses().iter().copied().collect();
+                        let addresses =
+                            prioritize_lan_addresses(raw_addresses, &local_private_ipv4s());
                         let peer = DiscoveredPeer {
                             device_id: device_id.clone(),
                             device_name,
@@ -199,5 +203,83 @@ impl Drop for DiscoveryService {
             let _ = self.daemon.unregister(&fullname);
         }
         let _ = self.daemon.shutdown();
+    }
+}
+
+/// Rank mDNS-discovered peer addresses deterministically so the true same-subnet physical LAN
+/// IPv4 comes first instead of random virtual/TUN/WSL/Hyper-V/link-local addresses (#33).
+pub(crate) fn prioritize_lan_addresses(
+    raw: Vec<IpAddr>,
+    local_v4s: &[std::net::Ipv4Addr],
+) -> Vec<IpAddr> {
+    let mut filtered: Vec<IpAddr> = raw
+        .into_iter()
+        .filter(|ip| !ip.is_loopback() && !ip.is_unspecified())
+        .collect();
+    filtered.sort_by(|a, b| {
+        lan_addr_rank(*a, local_v4s)
+            .cmp(&lan_addr_rank(*b, local_v4s))
+            .then_with(|| a.to_string().cmp(&b.to_string()))
+    });
+    filtered.dedup();
+    filtered
+}
+
+fn lan_addr_rank(ip: IpAddr, local_v4s: &[std::net::Ipv4Addr]) -> u8 {
+    match ip {
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            let is_fake_or_ll = (o[0] == 169 && o[1] == 254)
+                || (o[0] == 198 && (o[1] == 18 || o[1] == 19));
+            if is_fake_or_ll {
+                return 6;
+            }
+            if local_v4s.iter().any(|mine| shares_ipv4_lan_subnet(*mine, v4)) {
+                return 0;
+            }
+            // Prefer common home/office LAN ranges (192.168.x, 10.x) over 172.16-31.x (often WSL/Docker/Hyper-V)
+            if o[0] == 192 && o[1] == 168 {
+                return 1;
+            }
+            if o[0] == 10 {
+                return 2;
+            }
+            if v4.is_private() {
+                return 3;
+            }
+            4
+        }
+        IpAddr::V6(v6) => {
+            if v6.is_unicast_link_local() {
+                7
+            } else {
+                5
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::Ipv4Addr;
+
+    #[test]
+    fn prioritize_lan_addresses_puts_same_subnet_first() {
+        let local = vec![Ipv4Addr::new(192, 168, 31, 42)];
+        let raw: Vec<IpAddr> = vec![
+            "198.18.0.1".parse().unwrap(),
+            "172.25.160.1".parse().unwrap(),
+            "fe80::1".parse().unwrap(),
+            "169.254.12.34".parse().unwrap(),
+            "192.168.31.100".parse().unwrap(),
+            "127.0.0.1".parse().unwrap(),
+            "10.0.0.5".parse().unwrap(),
+        ];
+        let sorted = prioritize_lan_addresses(raw, &local);
+        assert_eq!(sorted[0], "192.168.31.100".parse::<IpAddr>().unwrap());
+        assert_eq!(sorted[1], "10.0.0.5".parse::<IpAddr>().unwrap());
+        assert_eq!(sorted[2], "172.25.160.1".parse::<IpAddr>().unwrap());
+        assert!(!sorted.contains(&"127.0.0.1".parse::<IpAddr>().unwrap()));
     }
 }

@@ -929,10 +929,19 @@ final class AppState: ObservableObject {
 
     /// Connect directly to a LAN-discovered peer in 1 click.
     func connectDiscoveredPeer(_ peer: DiscoveredPeer, autoOpenDesktop: Bool = false) {
-        let target = peer.preferredIP
+        let codeDigits = (peer.device_code ?? "").filter(\.isNumber)
+        let epId = (peer.endpoint_id ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let target: String
+        if codeDigits.count == 9 {
+            target = codeDigits
+        } else if !epId.isEmpty {
+            target = epId
+        } else {
+            target = peer.preferredIP
+        }
         quickConnectTarget = target
         let matched = deviceBook.devices.first {
-            $0.remoteDeviceID == peer.device_id || $0.target == target
+            $0.remoteDeviceID == peer.device_id || $0.target == target || $0.target == peer.preferredIP
         }
         let pw = matched?.savedPassword.isEmpty == false ? matched!.savedPassword : quickConnectPassword
         let dev = deviceBook.addOrUpdateDevice(

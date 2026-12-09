@@ -2,6 +2,8 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Threading;
 using Microsoft.Win32;
 
@@ -217,8 +219,7 @@ public static class WindowsServiceManager
             string full = Path.GetFullPath(exePath);
             string? dir = Path.GetDirectoryName(full);
             if (string.IsNullOrWhiteSpace(dir)) return false;
-            string normDir = dir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                + Path.DirectorySeparatorChar;
+            string normDir = NormalizeDirWithTrailingSep(dir);
             string[] roots =
             {
                 Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
@@ -227,10 +228,7 @@ public static class WindowsServiceManager
             foreach (string root in roots)
             {
                 if (string.IsNullOrWhiteSpace(root)) continue;
-                string normRoot = Path.GetFullPath(root)
-                    .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                    + Path.DirectorySeparatorChar;
-                if (normDir.StartsWith(normRoot, StringComparison.OrdinalIgnoreCase))
+                if (normDir.StartsWith(NormalizeDirWithTrailingSep(root), StringComparison.OrdinalIgnoreCase))
                     return true;
             }
             return false;
@@ -238,6 +236,182 @@ public static class WindowsServiceManager
         catch
         {
             return false;
+        }
+    }
+
+    private static string NormalizeDirWithTrailingSep(string path)
+    {
+        return Path.GetFullPath(path)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+    }
+
+    /// <summary>
+    /// Validates and hardens the directory containing <paramref name="exePath"/> before registering
+    /// <c>OpenUUService</c> under <c>NT AUTHORITY\SYSTEM</c> (#22, #33).
+    /// - Directories under <c>Program Files</c> / <c>Program Files (x86)</c> are accepted directly.
+    /// - Custom install directories on a local fixed NTFS drive (e.g. <c>D:\OpenUU</c>) are supported
+    ///   after tightening their ACL so only <c>SYSTEM</c> and <c>Administrators</c> have write access
+    ///   while <c>Users</c> have <c>ReadAndExecute</c>.
+    /// - User profile directories (Desktop, Downloads, AppData, Temp), UNC/network shares, removable
+    ///   drives, bare drive roots, and <c>Windows</c> system folders are rejected.
+    /// </summary>
+    public static bool EnsureProtectedServiceInstallDirectory(string exePath, out string? errorMessage)
+    {
+        errorMessage = null;
+        try
+        {
+            string full = Path.GetFullPath(exePath);
+            string? dir = Path.GetDirectoryName(full);
+            if (string.IsNullOrWhiteSpace(dir))
+            {
+                errorMessage = $"Invalid executable directory: {exePath}";
+                return false;
+            }
+
+            if (IsProtectedSystemInstallPath(full))
+                return true;
+
+            if (dir.StartsWith(@"\\", StringComparison.Ordinal))
+            {
+                errorMessage =
+                    "For security, OpenUU Windows Service cannot be installed from a network/UNC path. " +
+                    "Please install OpenUU to a local NTFS drive (e.g. Program Files or D:\\OpenUU).";
+                return false;
+            }
+
+            string normDir = NormalizeDirWithTrailingSep(dir);
+            string? root = Path.GetPathRoot(dir);
+            if (string.IsNullOrWhiteSpace(root) ||
+                string.Equals(normDir, NormalizeDirWithTrailingSep(root), StringComparison.OrdinalIgnoreCase))
+            {
+                errorMessage =
+                    "For security, OpenUU Windows Service cannot be installed directly in a drive root. " +
+                    "Please install OpenUU into a dedicated subfolder (e.g. Program Files\\OpenUU or D:\\OpenUU).";
+                return false;
+            }
+
+            var driveInfo = new DriveInfo(root);
+            if (driveInfo.DriveType != DriveType.Fixed)
+            {
+                errorMessage =
+                    "For security, OpenUU Windows Service can only be installed on a local fixed drive. " +
+                    "Please install OpenUU to a local NTFS drive (e.g. Program Files or D:\\OpenUU).";
+                return false;
+            }
+
+            if (!string.Equals(driveInfo.DriveFormat, "NTFS", StringComparison.OrdinalIgnoreCase))
+            {
+                errorMessage =
+                    "For security, custom OpenUU Windows Service directories require an NTFS drive so directory permissions can be locked down. " +
+                    "Please install OpenUU into Program Files or an NTFS volume.";
+                return false;
+            }
+
+            string[] disallowedRoots =
+            {
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                Path.GetTempPath()
+            };
+            foreach (string badRoot in disallowedRoots)
+            {
+                if (string.IsNullOrWhiteSpace(badRoot)) continue;
+                if (normDir.StartsWith(NormalizeDirWithTrailingSep(badRoot), StringComparison.OrdinalIgnoreCase))
+                {
+                    errorMessage =
+                        "For security, OpenUU Windows Service cannot be installed inside a user profile, Temp, or Windows directory. " +
+                        "Please install OpenUU into Program Files or a dedicated folder on a local NTFS drive (e.g. D:\\OpenUU).";
+                    return false;
+                }
+            }
+
+            HardenCustomServiceDirectoryAcl(dir);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            errorMessage =
+                $"Failed to secure custom service directory ACL ({ex.Message}). " +
+                "Please run as Administrator or install OpenUU into Program Files.";
+            return false;
+        }
+    }
+
+    private static void HardenCustomServiceDirectoryAcl(string installDir)
+    {
+        var systemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+        var adminsSid = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+        var usersSid = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+
+        var dirInfo = new DirectoryInfo(installDir);
+        if ((dirInfo.Attributes & FileAttributes.ReparsePoint) != 0)
+        {
+            throw new InvalidOperationException("Install directory cannot be a symlink or junction.");
+        }
+        var sec = dirInfo.GetAccessControl();
+        sec.SetOwner(adminsSid);
+        sec.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        foreach (FileSystemAccessRule rule in sec.GetAccessRules(includeExplicit: true, includeInherited: false, typeof(SecurityIdentifier)))
+        {
+            sec.RemoveAccessRuleSpecific(rule);
+        }
+
+        sec.AddAccessRule(new FileSystemAccessRule(
+            systemSid,
+            FileSystemRights.FullControl,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+            PropagationFlags.None,
+            AccessControlType.Allow
+        ));
+        sec.AddAccessRule(new FileSystemAccessRule(
+            adminsSid,
+            FileSystemRights.FullControl,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+            PropagationFlags.None,
+            AccessControlType.Allow
+        ));
+        sec.AddAccessRule(new FileSystemAccessRule(
+            usersSid,
+            FileSystemRights.ReadAndExecute,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit,
+            PropagationFlags.None,
+            AccessControlType.Allow
+        ));
+        dirInfo.SetAccessControl(sec);
+
+        // Reset explicit ACLs on existing files/subdirectories so all binaries inherit the hardened parent ACL.
+        var enumOpts = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            AttributesToSkip = FileAttributes.ReparsePoint
+        };
+        foreach (string subDir in Directory.EnumerateDirectories(installDir, "*", enumOpts))
+        {
+            var subInfo = new DirectoryInfo(subDir);
+            var subSec = subInfo.GetAccessControl();
+            subSec.SetOwner(adminsSid);
+            subSec.SetAccessRuleProtection(isProtected: false, preserveInheritance: false);
+            foreach (FileSystemAccessRule rule in subSec.GetAccessRules(includeExplicit: true, includeInherited: false, typeof(SecurityIdentifier)))
+            {
+                subSec.RemoveAccessRuleSpecific(rule);
+            }
+            subInfo.SetAccessControl(subSec);
+        }
+
+        foreach (string filePath in Directory.EnumerateFiles(installDir, "*", enumOpts))
+        {
+            var fileInfo = new FileInfo(filePath);
+            var fileSec = fileInfo.GetAccessControl();
+            fileSec.SetOwner(adminsSid);
+            fileSec.SetAccessRuleProtection(isProtected: false, preserveInheritance: false);
+            foreach (FileSystemAccessRule rule in fileSec.GetAccessRules(includeExplicit: true, includeInherited: false, typeof(SecurityIdentifier)))
+            {
+                fileSec.RemoveAccessRuleSpecific(rule);
+            }
+            fileInfo.SetAccessControl(fileSec);
         }
     }
 
@@ -257,13 +431,10 @@ public static class WindowsServiceManager
             return false;
         }
 
-        // Security hardening (#22): refuse registering a LocalSystem service from user-writable
-        // portable directories (e.g. Desktop/Downloads) to prevent local privilege escalation.
-        if (!IsProtectedSystemInstallPath(resolvedExe))
+        // Security hardening (#22, #33): allow Program Files directly and support custom local NTFS
+        // install directories (e.g. D:\OpenUU) by locking down their ACL against non-admin writes.
+        if (!EnsureProtectedServiceInstallDirectory(resolvedExe, out errorMessage))
         {
-            errorMessage =
-                "For security, OpenUU Windows Service can only be installed from a protected directory (Program Files). " +
-                "Please use the OpenUU Setup installer or move OpenUU into Program Files first.";
             return false;
         }
 

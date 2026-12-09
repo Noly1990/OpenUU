@@ -287,11 +287,28 @@ struct HostsHomeView: View {
                     trustedPeer: trusted,
                     lanPeer: peer,
                     connectAction: { pin in
-                        if !peerIP.isEmpty {
-                            viewModel.connectDirect(hostIP: peerIP, port: peer.port, pin: pin)
+                        let cleanCode = peerCode.filter(\.isNumber)
+                        let epId = (peer.endpoint_id ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                        let smartTarget: String
+                        if cleanCode.count == 9 {
+                            smartTarget = cleanCode
+                        } else if !epId.isEmpty {
+                            smartTarget = epId
+                        } else if let bookTarget = book?.target, !bookTarget.isEmpty {
+                            smartTarget = bookTarget
+                        } else if let trustedTarget = trusted?.preferredTarget, !trustedTarget.isEmpty {
+                            smartTarget = trustedTarget
+                        } else if !peer.device_id.isEmpty {
+                            smartTarget = peer.device_id
                         } else {
-                            let target = peerCode.isEmpty ? peer.device_id : peerCode
-                            viewModel.connectSmart(target: target, port: peer.port, pin: pin)
+                            smartTarget = peerIP
+                        }
+                        if !smartTarget.isEmpty {
+                            // Prefer connectSmart so LAN direct (<2ms) is tried first and seamlessly
+                            // falls back to Iroh P2P/Relay if LAN UDP is blocked or multi-NIC (#33).
+                            viewModel.connectSmart(target: smartTarget, port: peer.port, pin: pin)
+                        } else if !peerIP.isEmpty {
+                            viewModel.connectDirect(hostIP: peerIP, port: peer.port, pin: pin)
                         }
                     }
                 )

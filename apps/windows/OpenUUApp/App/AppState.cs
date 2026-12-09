@@ -1185,10 +1185,15 @@ public sealed class AppState : ObservableBase, IDisposable
 
     public void ConnectDiscoveredPeer(DiscoveredPeer peer, bool autoOpenDesktop = false)
     {
-        string target = peer.PreferredIp;
+        string digitsCode = new string((peer.DeviceCode ?? "").Where(char.IsDigit).ToArray());
+        string target = digitsCode.Length == 9
+            ? digitsCode
+            : !string.IsNullOrWhiteSpace(peer.EndpointId)
+                ? peer.EndpointId.Trim()
+                : peer.PreferredIp;
         QuickConnectTarget = target;
         var matched = DeviceBook.Devices.FirstOrDefault(d =>
-            d.RemoteDeviceId == peer.DeviceId || d.Target == target);
+            d.RemoteDeviceId == peer.DeviceId || d.Target == target || d.Target == peer.PreferredIp);
         string pw = matched != null && !string.IsNullOrEmpty(matched.SavedPassword)
             ? matched.SavedPassword
             : QuickConnectPassword;
