@@ -6,19 +6,25 @@
 // - Always-on-top Document Picture-in-Picture (Chrome/Edge 116+)
 // - Native CJK IME input, cross-OS shortcut translation, clipboard sync, drag-drop file transfer
 
-import { detectLang, setLang, t } from "./i18n.js?v=0.10.3";
-import { buildModifierMask, mapKeyCode, isModifierOnlyCode } from "./keymap.js?v=0.10.3";
+import { detectLang, setLang, t } from "./i18n.js?v=0.10.3-ime1";
+import {
+  CODE_TO_MAC_KEYCODE,
+  buildModifierMask,
+  mapKeyCode,
+  isModifierOnlyCode,
+  createImeInputController,
+} from "./keymap.js?v=0.10.3-ime1";
 import {
   probeHevcWebCodecsSupport,
   WindowVideoDecoder,
   RemoteAudioPlayer,
-} from "./media.js?v=0.10.3";
+} from "./media.js?v=0.10.3-ime1";
 import {
   OpenUUHybridClient,
   DEFAULT_COORD_URL,
   DEFAULT_RELAY_URL,
   DEFAULT_RELAY_AUTH_TOKEN,
-} from "./transport.js?v=0.10.3";
+} from "./transport.js?v=0.10.3-ime1";
 
 // Tag the master workbench window so child pop-outs spawned by other pop-outs can resolve it directly.
 window.__openuuMaster = true;
@@ -139,6 +145,12 @@ const el = {
   btnFullscreen: document.getElementById("btn-fullscreen"),
   btnDisconnect: document.getElementById("btn-disconnect"),
   btnFocusIme: document.getElementById("btn-focus-ime"),
+  mobileInputBar: document.getElementById("mobile-input-bar"),
+  mobileInputForm: document.getElementById("mobile-input-form"),
+  mobileTextInput: document.getElementById("mobile-text-input"),
+  btnMobileSend: document.getElementById("btn-mobile-send"),
+  btnMobileSendEnter: document.getElementById("btn-mobile-send-enter"),
+  btnMobileInputClose: document.getElementById("btn-mobile-input-close"),
   toastContainer: document.getElementById("toast-container"),
 };
 
@@ -495,7 +507,10 @@ function syncMobileViewportToHost(force = false) {
   const rawW = Math.max(280, el.viewportWrap.clientWidth - 8);
   const rawH = Math.max(220, el.viewportWrap.clientHeight - 8);
   const isLand = rawW > rawH;
-  const imeFocused = document.activeElement === el.stageIme;
+  const imeFocused =
+    document.activeElement === el.stageIme ||
+    document.activeElement === el.mobileTextInput ||
+    Boolean(el.mobileInputBar && !el.mobileInputBar.hidden);
   if (!imeFocused) {
     if (isLand) state.stableTouchCanvas.landscape = { w: rawW, h: rawH };
     else state.stableTouchCanvas.portrait = { w: rawW, h: rawH };
@@ -2218,7 +2233,9 @@ function bindStagePointerInput(canvasEl, getWinId, getSize, focusTarget = el.sta
       return;
     }
 
-    focusTarget?.focus({ preventScroll: true });
+    if (!(focusTarget === el.stageIme && el.mobileInputBar && !el.mobileInputBar.hidden)) {
+      focusTarget?.focus({ preventScroll: true });
+    }
     const { w, h } = getSize();
     const pt = getCanvasPoint(e, canvasEl, w, h);
     const btn = e.button === 2 ? 1 : e.button === 1 ? 2 : 0;
@@ -2478,43 +2495,55 @@ bindStagePointerInput(
 );
 
 // Keyboard + IME on main workbench
-el.stageIme.addEventListener("compositionstart", () => {
-  state.isComposing = true;
-});
-el.stageIme.addEventListener("compositionend", (e) => {
-  state.isComposing = false;
-  const text = e.data || el.stageIme.value;
-  el.stageIme.value = "";
-  if (text && state.activeWindowId) {
+function sendRemoteKeyTap(windowId, keyCode, modifiers = 0) {
+  if (!state.client || !windowId) return;
+  state.client.sendControl({
+    type: "key",
+    window_id: windowId,
+    key_code: keyCode,
+    is_down: true,
+    is_repeat: false,
+    modifiers,
+  });
+  setTimeout(() => {
+    state.client?.sendControl({
+      type: "key",
+      window_id: windowId,
+      key_code: keyCode,
+      is_down: false,
+      is_repeat: false,
+      modifiers,
+    });
+  }, 25);
+  armInteractionFrameWatchdog(windowId);
+}
+
+const stageImeController = createImeInputController(el.stageIme, {
+  isActive: () => Boolean(state.client && state.activeWindowId && !el.workbench.hidden),
+  onTextCommit: (text) => {
     state.client?.sendControl({
       type: "text_commit",
       window_id: state.activeWindowId,
       text,
     });
-  }
-});
-el.stageIme.addEventListener("input", () => {
-  if (state.isComposing) return;
-  const val = el.stageIme.value;
-  el.stageIme.value = "";
-  if (val && /[^\x00-\x7f]/.test(val) && state.activeWindowId) {
-    state.client?.sendControl({
-      type: "text_commit",
-      window_id: state.activeWindowId,
-      text: val,
-    });
-  }
+    armInteractionFrameWatchdog(state.activeWindowId);
+  },
+  onKeyTap: (keyCode) => sendRemoteKeyTap(state.activeWindowId, keyCode),
 });
 
 window.addEventListener("keydown", (e) => {
   if (!state.client || !state.activeWindowId || el.workbench.hidden) return;
-  const tag = document.activeElement?.tagName;
-  if (tag === "INPUT" || tag === "SELECT") return;
-  if (state.isComposing || e.isComposing || e.keyCode === 229) return;
+  const active = document.activeElement;
+  const tag = active?.tagName;
+  if (tag === "INPUT" || tag === "SELECT" || active === el.mobileTextInput) return;
+  if (stageImeController.isComposing || e.isComposing || e.keyCode === 229) return;
 
   const kc = mapKeyCode(e);
   if (kc === null) return;
-  if (!isModifierOnlyCode(e.code)) e.preventDefault();
+  if (!isModifierOnlyCode(e.code)) {
+    e.preventDefault();
+    stageImeController.noteKeydownHandled(kc, e.key);
+  }
   state.client.sendControl({
     type: "key",
     window_id: state.activeWindowId,
@@ -2528,9 +2557,10 @@ window.addEventListener("keydown", (e) => {
 
 window.addEventListener("keyup", (e) => {
   if (!state.client || !state.activeWindowId || el.workbench.hidden) return;
-  const tag = document.activeElement?.tagName;
-  if (tag === "INPUT" || tag === "SELECT") return;
-  if (state.isComposing || e.isComposing || e.keyCode === 229) return;
+  const active = document.activeElement;
+  const tag = active?.tagName;
+  if (tag === "INPUT" || tag === "SELECT" || active === el.mobileTextInput) return;
+  if (stageImeController.isComposing || e.isComposing || e.keyCode === 229) return;
 
   const kc = mapKeyCode(e);
   if (kc === null) return;
@@ -2541,6 +2571,87 @@ window.addEventListener("keyup", (e) => {
     is_down: false,
     is_repeat: false,
     modifiers: buildModifierMask(e, state.remoteOs),
+  });
+});
+
+// Mobile floating keyboard input bar (visible text input + Send + quick keys)
+function isMobileKeyboardMode() {
+  return IS_TOUCH_CAPABLE || window.innerWidth <= 760;
+}
+
+function updateMobileInputBarPosition() {
+  if (!el.mobileInputBar || el.mobileInputBar.hidden) return;
+  const vv = window.visualViewport;
+  if (!vv) {
+    el.mobileInputBar.style.bottom = "0px";
+    return;
+  }
+  const offsetBottom = Math.max(0, window.innerHeight - (vv.height + vv.offsetTop));
+  el.mobileInputBar.style.bottom = `${Math.round(offsetBottom)}px`;
+}
+
+function setMobileInputBarOpen(open) {
+  if (!el.mobileInputBar) return;
+  const next = Boolean(open);
+  el.mobileInputBar.hidden = !next;
+  el.btnFocusIme?.classList.toggle("is-active", next);
+  if (next) {
+    updateMobileInputBarPosition();
+    el.mobileTextInput?.focus({ preventScroll: true });
+  } else {
+    el.mobileInputBar.style.bottom = "0px";
+    if (document.activeElement === el.mobileTextInput) {
+      el.mobileTextInput.blur();
+    }
+  }
+}
+
+function submitMobileInputText({ pressEnter = false } = {}) {
+  if (!state.client || !state.activeWindowId || !el.mobileTextInput) return;
+  const text = el.mobileTextInput.value;
+  if (text) {
+    state.client.sendControl({
+      type: "text_commit",
+      window_id: state.activeWindowId,
+      text,
+    });
+    el.mobileTextInput.value = "";
+    armInteractionFrameWatchdog(state.activeWindowId);
+  }
+  if (pressEnter) {
+    sendRemoteKeyTap(state.activeWindowId, CODE_TO_MAC_KEYCODE.Enter);
+  }
+  el.mobileTextInput.focus({ preventScroll: true });
+}
+
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", updateMobileInputBarPosition);
+  window.visualViewport.addEventListener("scroll", updateMobileInputBarPosition);
+}
+
+el.mobileInputForm?.addEventListener("submit", (e) => {
+  e.preventDefault();
+  submitMobileInputText({ pressEnter: false });
+});
+
+el.btnMobileSend?.addEventListener("pointerdown", (e) => e.preventDefault());
+el.btnMobileSendEnter?.addEventListener("pointerdown", (e) => e.preventDefault());
+el.btnMobileSendEnter?.addEventListener("click", () => {
+  submitMobileInputText({ pressEnter: true });
+});
+
+el.btnMobileInputClose?.addEventListener("click", () => {
+  setMobileInputBarOpen(false);
+});
+
+el.mobileInputBar?.querySelectorAll("[data-remote-key]").forEach((btn) => {
+  // Keep focus on the text input so the mobile software keyboard doesn't flicker/dismiss
+  btn.addEventListener("pointerdown", (e) => e.preventDefault());
+  btn.addEventListener("click", () => {
+    const kc = CODE_TO_MAC_KEYCODE[btn.dataset.remoteKey];
+    if (kc !== undefined && state.activeWindowId) {
+      sendRemoteKeyTap(state.activeWindowId, kc);
+    }
   });
 });
 
@@ -2740,6 +2851,7 @@ function teardownSessionUI() {
   state.pendingSelect = null;
   state.activeWindowId = 0;
   state.lastViewportKey = "";
+  setMobileInputBarOpen(false);
   for (const entry of state.stageSubCanvases.values()) entry.canvas.remove();
   state.stageSubCanvases.clear();
 
@@ -2879,7 +2991,11 @@ document.querySelectorAll("[data-shortcut]").forEach((btn) => {
 });
 
 el.btnFocusIme.addEventListener("click", () => {
-  el.stageIme.focus({ preventScroll: true });
+  if (isMobileKeyboardMode() && el.mobileInputBar) {
+    setMobileInputBarOpen(el.mobileInputBar.hidden);
+  } else {
+    el.stageIme.focus({ preventScroll: true });
+  }
 });
 
 window.addEventListener("beforeunload", () => {

@@ -7,10 +7,10 @@
   <meta name="theme-color" content="#0e0e10" />
   <meta name="color-scheme" content="dark" />
   <meta name="description" content="OpenUU Web Client — zero-install browser remote control with WebRTC P2P direct upgrade, WebCodecs hardware decoding, and independent pop-out windows." />
-  <link rel="manifest" href="./manifest.webmanifest?v=0.10.3" />
+  <link rel="manifest" href="./manifest.webmanifest?v=0.10.3-ime1" />
   <link rel="icon" type="image/png" href="/favicon.png" />
   <link rel="apple-touch-icon" href="/assets/logo-192.png" />
-  <link rel="stylesheet" href="./styles.css?v=0.10.3" />
+  <link rel="stylesheet" href="./styles.css?v=0.10.3-ime1" />
 </head>
 <body>
   <!-- ======================================================================
@@ -307,9 +307,42 @@
     </div>
   </section>
 
+  <div id="mobile-input-bar" class="mobile-input-bar" hidden>
+    <div class="mobile-input-keys">
+      <div class="mobile-input-keygroup">
+        <button type="button" class="keycap mobile-key" data-remote-key="Backspace" data-i18n-title="mobileKeyBackspace">⌫</button>
+        <button type="button" class="keycap mobile-key" data-remote-key="Enter" data-i18n-title="mobileKeyEnter">↵</button>
+        <button type="button" class="keycap mobile-key" data-remote-key="Tab">Tab</button>
+        <button type="button" class="keycap mobile-key" data-remote-key="Escape">Esc</button>
+        <button type="button" class="keycap mobile-key" data-remote-key="ArrowLeft" aria-label="Left">←</button>
+        <button type="button" class="keycap mobile-key" data-remote-key="ArrowUp" aria-label="Up">↑</button>
+        <button type="button" class="keycap mobile-key" data-remote-key="ArrowDown" aria-label="Down">↓</button>
+        <button type="button" class="keycap mobile-key" data-remote-key="ArrowRight" aria-label="Right">→</button>
+      </div>
+      <button type="button" id="btn-mobile-input-close" class="icon-btn mobile-close-btn" data-i18n-title="mobileCloseBar">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>
+      </button>
+    </div>
+    <form id="mobile-input-form" class="mobile-input-row" autocomplete="off">
+      <input
+        id="mobile-text-input"
+        class="mobile-text-input"
+        type="text"
+        enterkeyhint="send"
+        autocomplete="off"
+        autocapitalize="off"
+        spellcheck="false"
+        data-i18n-placeholder="mobileInputPlaceholder"
+        placeholder="输入文字后点发送（支持中英文、粘贴、语音）"
+      />
+      <button type="submit" id="btn-mobile-send" class="btn btn-primary btn-xs mobile-send-btn" data-i18n="mobileSend">发送</button>
+      <button type="button" id="btn-mobile-send-enter" class="btn btn-ghost btn-xs mobile-send-enter-btn" data-i18n-title="mobileSendEnter" title="发送并回车">↵</button>
+    </form>
+  </div>
+
   <textarea id="stage-ime" class="ime-proxy" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
   <div id="toast-container" class="toast-container"></div>
 
-  <script type="module" src="./app.js?v=0.10.3"></script>
+  <script type="module" src="./app.js?v=0.10.3-ime1"></script>
 </body>
 </html>

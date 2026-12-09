@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>OpenUU Window</title>
   <link id="dyn-favicon" rel="icon" type="image/png" href="/favicon.png" />
-  <link rel="stylesheet" href="./styles.css?v=0.10.3" />
+  <link rel="stylesheet" href="./styles.css?v=0.10.3-ime1" />
 </head>
 <body class="popup-mode">
   <header class="popup-bar">
@@ -38,7 +38,12 @@
   <textarea id="popup-ime" class="ime-proxy" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"></textarea>
 
   <script type="module">
-    import { buildModifierMask, mapKeyCode, isModifierOnlyCode } from "./keymap.js?v=0.10.3";
+    import {
+      buildModifierMask,
+      mapKeyCode,
+      isModifierOnlyCode,
+      createImeInputController,
+    } from "./keymap.js?v=0.10.3-ime1";
 
     const FULL_DESKTOP_WINDOW_ID = 0x7fffff00;
     const params = new URLSearchParams(window.location.search);
@@ -441,41 +446,53 @@
     );
 
     // Keyboard + IME support
-    imeInput.addEventListener("compositionstart", () => {
-      isComposing = true;
-    });
-    imeInput.addEventListener("compositionend", (e) => {
-      isComposing = false;
-      const text = e.data || imeInput.value;
-      imeInput.value = "";
-      if (text) {
+    function sendPopupKeyTap(keyCode, modifiers = 0) {
+      postToMaster({
+        type: "popup_control",
+        cmd: {
+          type: "key",
+          window_id: windowId,
+          key_code: keyCode,
+          is_down: true,
+          is_repeat: false,
+          modifiers,
+        },
+      });
+      setTimeout(() => {
+        postToMaster({
+          type: "popup_control",
+          cmd: {
+            type: "key",
+            window_id: windowId,
+            key_code: keyCode,
+            is_down: false,
+            is_repeat: false,
+            modifiers,
+          },
+        });
+      }, 25);
+    }
+
+    const popupImeController = createImeInputController(imeInput, {
+      isActive: () => Boolean(windowId),
+      onTextCommit: (text) => {
         postToMaster({
           type: "popup_control",
           cmd: { type: "text_commit", window_id: windowId, text },
         });
-      }
-    });
-    imeInput.addEventListener("input", () => {
-      if (isComposing) return;
-      const val = imeInput.value;
-      imeInput.value = "";
-      // Non-ASCII direct input (e.g. voice / emoji picker)
-      if (val && /[^\x00-\x7f]/.test(val)) {
-        postToMaster({
-          type: "popup_control",
-          cmd: { type: "text_commit", window_id: windowId, text: val },
-        });
-      }
+      },
+      onKeyTap: (keyCode) => sendPopupKeyTap(keyCode),
     });
 
     window.addEventListener("keydown", (e) => {
-      if (isComposing || e.isComposing || e.keyCode === 229) return;
+      if (popupImeController.isComposing || e.isComposing || e.keyCode === 229) return;
       const kc = mapKeyCode(e);
       if (kc === null) return;
       const mods = buildModifierMask(e, remoteOs);
       // Let browser paste fire for clipboard sync if needed, otherwise forward key
       if (!isModifierOnlyCode(e.code)) {
         e.preventDefault();
+        popupImeController.noteKeydownHandled(kc, e.key);
       }
       postToMaster({
         type: "popup_control",
@@ -491,7 +508,7 @@
     });
 
     window.addEventListener("keyup", (e) => {
-      if (isComposing || e.isComposing || e.keyCode === 229) return;
+      if (popupImeController.isComposing || e.isComposing || e.keyCode === 229) return;
       const kc = mapKeyCode(e);
       if (kc === null) return;
       postToMaster({

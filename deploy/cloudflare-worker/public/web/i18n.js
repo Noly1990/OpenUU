@@ -97,6 +97,12 @@ export const DICT = {
     snugStandard: "密度：标准 100%",
     snugLarge: "密度：大字 125%",
     installedTag: "未启动 · 点击冷启",
+    mobileInputPlaceholder: "输入文字后点发送（支持中英文、粘贴、语音）",
+    mobileSend: "发送",
+    mobileSendEnter: "发送并回车",
+    mobileCloseBar: "收起键盘",
+    mobileKeyBackspace: "退格",
+    mobileKeyEnter: "回车",
   },
   en: {
     title: "OpenUU Web — Browser P2P Remote Desktop & Pop-Out Windows",
@@ -194,6 +200,12 @@ export const DICT = {
     snugStandard: "Scale: Standard 100%",
     snugLarge: "Scale: Large 125%",
     installedTag: "Installed · tap to launch",
+    mobileInputPlaceholder: "Type text to send to remote field...",
+    mobileSend: "Send",
+    mobileSendEnter: "Send + Enter",
+    mobileCloseBar: "Hide keyboard",
+    mobileKeyBackspace: "Backspace",
+    mobileKeyEnter: "Enter",
   },
 };
 

@@ -115,7 +115,9 @@ export const CODE_TO_MAC_KEYCODE = {
 };
 
 export const LOCAL_IS_MAC = /Mac|iPhone|iPad|iPod/i.test(
-  navigator.userAgentData?.platform || navigator.platform || navigator.userAgent
+  (typeof navigator !== "undefined" &&
+    (navigator.userAgentData?.platform || navigator.platform || navigator.userAgent)) ||
+    ""
 );
 
 const CROSS_OS_COMMON_SHORTCUTS = new Set([
@@ -165,9 +167,29 @@ export function buildModifierMask(ev, remoteOs = "macos", smartSwap = true) {
   return mask;
 }
 
+const SPECIAL_KEY_TO_MAC_KEYCODE = {
+  Backspace: CODE_TO_MAC_KEYCODE.Backspace,
+  Enter: CODE_TO_MAC_KEYCODE.Enter,
+  Tab: CODE_TO_MAC_KEYCODE.Tab,
+  Escape: CODE_TO_MAC_KEYCODE.Escape,
+  Delete: CODE_TO_MAC_KEYCODE.Delete,
+  ArrowLeft: CODE_TO_MAC_KEYCODE.ArrowLeft,
+  ArrowRight: CODE_TO_MAC_KEYCODE.ArrowRight,
+  ArrowUp: CODE_TO_MAC_KEYCODE.ArrowUp,
+  ArrowDown: CODE_TO_MAC_KEYCODE.ArrowDown,
+  Home: CODE_TO_MAC_KEYCODE.Home,
+  End: CODE_TO_MAC_KEYCODE.End,
+  PageUp: CODE_TO_MAC_KEYCODE.PageUp,
+  PageDown: CODE_TO_MAC_KEYCODE.PageDown,
+};
+
 export function mapKeyCode(ev) {
   if (ev.code && ev.code in CODE_TO_MAC_KEYCODE) {
     return CODE_TO_MAC_KEYCODE[ev.code];
+  }
+  // Mobile software keyboards (e.g. iOS Safari) often omit `ev.code` for non-printable keys
+  if (ev.key && ev.key in SPECIAL_KEY_TO_MAC_KEYCODE) {
+    return SPECIAL_KEY_TO_MAC_KEYCODE[ev.key];
   }
   return null;
 }
@@ -188,4 +210,230 @@ export function isModifierOnlyCode(code) {
     code === "MetaRight" ||
     code === "CapsLock"
   );
+}
+
+export const IME_SENTINEL = "\u200B";
+
+/**
+ * Unified IME / mobile software-keyboard input controller for an offscreen proxy
+ * `<textarea>`. Handles:
+ * - Composed text (`compositionstart` / `compositionend`) for CJK & swipe keyboards
+ * - Non-composed text (`input`) for mobile ASCII, numbers, punctuation, emoji, paste
+ * - Mobile Backspace / Delete / Enter via `beforeinput` + sentinel fallback
+ * - Deduplication against physical `keydown`, `beforeinput`, and trailing post-composition `input`
+ */
+export function createImeInputController(
+  inputEl,
+  {
+    isActive = () => true,
+    onTextCommit,
+    onKeyTap,
+    now = () => (typeof performance !== "undefined" ? performance.now() : Date.now()),
+  }
+) {
+  let isComposing = false;
+  let hadSentinel = false;
+  let lastCompositionText = "";
+  let lastCompositionAt = -Infinity;
+  let lastBeforeInputType = "";
+  let lastBeforeInputAt = -Infinity;
+  let lastKeydownCode = -1;
+  let lastKeydownAt = -Infinity;
+  let lastPhysicalKey = "";
+  let lastPhysicalKeyAt = -Infinity;
+
+  const stripSentinel = (value) => String(value ?? "").replace(/\u200B/g, "");
+
+  const resetToSentinel = () => {
+    inputEl.value = IME_SENTINEL;
+    hadSentinel = true;
+    try {
+      if (
+        typeof inputEl.setSelectionRange === "function" &&
+        (typeof document === "undefined" || document.activeElement === inputEl)
+      ) {
+        inputEl.setSelectionRange(1, 1);
+      }
+    } catch {
+      // ignore selection errors on detached / non-selectable elements
+    }
+  };
+
+  const wasKeydownHandled = (keyCode) =>
+    lastKeydownCode === keyCode && now() - lastKeydownAt < 80;
+
+  const wasBeforeInputHandled = (kind) =>
+    lastBeforeInputType === kind && now() - lastBeforeInputAt < 80;
+
+  const onFocus = () => {
+    if (!isComposing && !inputEl.value) {
+      resetToSentinel();
+    }
+  };
+
+  const onCompositionStart = () => {
+    isComposing = true;
+  };
+
+  const onCompositionEnd = (e) => {
+    isComposing = false;
+    const text = stripSentinel(e?.data || inputEl.value);
+    resetToSentinel();
+    if (text && isActive()) {
+      lastCompositionText = text;
+      lastCompositionAt = now();
+      onTextCommit?.(text);
+    }
+  };
+
+  const onBeforeInput = (e) => {
+    if (!isActive() || isComposing || e?.isComposing) return;
+    const inputType = e?.inputType || "";
+    if (inputType === "deleteContentBackward") {
+      e?.preventDefault?.();
+      resetToSentinel();
+      if (!wasKeydownHandled(CODE_TO_MAC_KEYCODE.Backspace)) {
+        lastBeforeInputType = "deleteContentBackward";
+        lastBeforeInputAt = now();
+        onKeyTap?.(CODE_TO_MAC_KEYCODE.Backspace);
+      }
+      return;
+    }
+    if (inputType === "deleteContentForward") {
+      e?.preventDefault?.();
+      resetToSentinel();
+      if (!wasKeydownHandled(CODE_TO_MAC_KEYCODE.Delete)) {
+        lastBeforeInputType = "deleteContentForward";
+        lastBeforeInputAt = now();
+        onKeyTap?.(CODE_TO_MAC_KEYCODE.Delete);
+      }
+      return;
+    }
+    if (inputType === "insertLineBreak" || inputType === "insertParagraph") {
+      e?.preventDefault?.();
+      resetToSentinel();
+      if (!wasKeydownHandled(CODE_TO_MAC_KEYCODE.Enter)) {
+        lastBeforeInputType = "insertLineBreak";
+        lastBeforeInputAt = now();
+        onKeyTap?.(CODE_TO_MAC_KEYCODE.Enter);
+      }
+    }
+  };
+
+  const onInput = (e) => {
+    if (!isActive()) {
+      resetToSentinel();
+      return;
+    }
+    if (isComposing || e?.isComposing) return;
+
+    const inputType = e?.inputType || "";
+    if (inputType === "insertCompositionText" || inputType === "insertFromComposition") {
+      resetToSentinel();
+      return;
+    }
+
+    if (inputType === "deleteContentBackward") {
+      const skip =
+        wasBeforeInputHandled("deleteContentBackward") ||
+        wasKeydownHandled(CODE_TO_MAC_KEYCODE.Backspace);
+      resetToSentinel();
+      if (!skip) onKeyTap?.(CODE_TO_MAC_KEYCODE.Backspace);
+      return;
+    }
+
+    if (inputType === "deleteContentForward") {
+      const skip =
+        wasBeforeInputHandled("deleteContentForward") ||
+        wasKeydownHandled(CODE_TO_MAC_KEYCODE.Delete);
+      resetToSentinel();
+      if (!skip) onKeyTap?.(CODE_TO_MAC_KEYCODE.Delete);
+      return;
+    }
+
+    if (inputType === "insertLineBreak" || inputType === "insertParagraph") {
+      const skip =
+        wasBeforeInputHandled("insertLineBreak") ||
+        wasKeydownHandled(CODE_TO_MAC_KEYCODE.Enter);
+      resetToSentinel();
+      if (!skip) onKeyTap?.(CODE_TO_MAC_KEYCODE.Enter);
+      return;
+    }
+
+    const rawVal = String(inputEl.value ?? "");
+    // Fallback when mobile browser deletes the sentinel without setting `inputType`
+    if (rawVal === "" && hadSentinel && !e?.data) {
+      const skip =
+        wasBeforeInputHandled("deleteContentBackward") ||
+        wasKeydownHandled(CODE_TO_MAC_KEYCODE.Backspace);
+      resetToSentinel();
+      if (!skip) onKeyTap?.(CODE_TO_MAC_KEYCODE.Backspace);
+      return;
+    }
+
+    const text = stripSentinel(rawVal);
+    resetToSentinel();
+    if (!text) return;
+
+    // Deduplicate trailing `input` fired immediately after `compositionend`
+    if (lastCompositionText && text === lastCompositionText && now() - lastCompositionAt < 100) {
+      lastCompositionText = "";
+      return;
+    }
+
+    // Deduplicate if physical `keydown` just handled this exact printable key
+    if (
+      inputType !== "insertFromPaste" &&
+      text.length === 1 &&
+      lastPhysicalKey &&
+      text === lastPhysicalKey &&
+      now() - lastPhysicalKeyAt < 50
+    ) {
+      lastPhysicalKey = "";
+      return;
+    }
+
+    if (text === "\n" || text === "\r\n") {
+      if (
+        !wasBeforeInputHandled("insertLineBreak") &&
+        !wasKeydownHandled(CODE_TO_MAC_KEYCODE.Enter)
+      ) {
+        onKeyTap?.(CODE_TO_MAC_KEYCODE.Enter);
+      }
+      return;
+    }
+
+    onTextCommit?.(text);
+  };
+
+  inputEl.addEventListener("focus", onFocus);
+  inputEl.addEventListener("compositionstart", onCompositionStart);
+  inputEl.addEventListener("compositionend", onCompositionEnd);
+  inputEl.addEventListener("beforeinput", onBeforeInput);
+  inputEl.addEventListener("input", onInput);
+
+  return {
+    get isComposing() {
+      return isComposing;
+    },
+    noteKeydownHandled(keyCode, key = "") {
+      lastKeydownCode = keyCode;
+      lastKeydownAt = now();
+      if (typeof key === "string" && key.length === 1) {
+        lastPhysicalKey = key;
+        lastPhysicalKeyAt = now();
+      }
+    },
+    reset() {
+      isComposing = false;
+      resetToSentinel();
+    },
+    destroy() {
+      inputEl.removeEventListener("focus", onFocus);
+      inputEl.removeEventListener("compositionstart", onCompositionStart);
+      inputEl.removeEventListener("compositionend", onCompositionEnd);
+      inputEl.removeEventListener("beforeinput", onBeforeInput);
+      inputEl.removeEventListener("input", onInput);
+    },
+  };
 }
