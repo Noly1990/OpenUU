@@ -570,6 +570,7 @@ final class AppState: ObservableObject {
                             onlyMobileWindow: false,
                             targetWindowID: 0
                         )
+                        self.captureManager.setMobileActiveWindow(targetWinID)
                         await self.captureManager.syncNow()
                         if zoomDelta != 0 {
                             await self.pushHostAppListToClient(includeInstalled: false)

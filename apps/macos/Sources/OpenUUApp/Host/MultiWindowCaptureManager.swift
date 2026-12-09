@@ -57,6 +57,7 @@ final class MultiWindowCaptureManager {
     private var suppressedWindows: [UInt32: SuppressedWindowState] = [:]
     private var minimizedWindows: [UInt32: MinimizedWindowState] = [:]
     private var engines: [UInt32: ScreenCaptureEngine] = [:]
+    private var mobileActiveWindowID: UInt32? = nil
     private var isSharingFullDesktop = false
     private var fullDesktopSize = CGSize(width: 1920, height: 1080)
     private var windowIconStates: [UInt32: WindowIconState] = [:]
@@ -121,6 +122,37 @@ final class MultiWindowCaptureManager {
                 engine.setClientQuality(clientQuality)
             }
         }
+    }
+
+    func setMobileActiveWindow(_ windowID: UInt32?) {
+        guard mobileActiveWindowID != windowID else { return }
+        mobileActiveWindowID = windowID
+        applyMobileWindowPauseState()
+    }
+
+    private func applyMobileWindowPauseState() {
+        guard let activeID = mobileActiveWindowID else {
+            for engine in engines.values {
+                engine.setStreamPaused(false)
+            }
+            return
+        }
+        var pausedCount = 0
+        for (winID, engine) in engines {
+            // Keep floating popovers/menus always live; pause all non-active normal/desktop windows on mobile
+            // so hidden tabs (especially 2560x1440 full_desktop) never saturate 5G/relay bandwidth.
+            let shouldPause: Bool
+            if engine.isFloatingPopover {
+                shouldPause = false
+            } else if activeID == 0 {
+                shouldPause = true
+            } else {
+                shouldPause = (winID != activeID)
+            }
+            engine.setStreamPaused(shouldPause)
+            if shouldPause { pausedCount += 1 }
+        }
+        OpenUULogger.shared.info("CAPTURE", "mobile_focus active_win=\(activeID) total_engines=\(engines.count) paused=\(pausedCount)")
     }
 
     func handleCongestion(windowID: UInt32) {
@@ -213,6 +245,9 @@ final class MultiWindowCaptureManager {
             OpenUULogger.shared.warn("CAPTURE", "addSharedApp: app not running or installed bundle_id=\(bundleID)")
         }
         await syncAppWindows(forcePublish: true)
+        if mobileActiveWindowID != nil, let newPrimary = primaryWindowByBundle[bundleID] {
+            setMobileActiveWindow(newPrimary)
+        }
         ensurePolling()
     }
 
@@ -268,6 +303,10 @@ final class MultiWindowCaptureManager {
             fullDesktopSize = CGSize(width: CGFloat(display.width), height: CGFloat(display.height))
             isSharingFullDesktop = true
             engines[Self.fullDesktopWindowID] = engine
+            if mobileActiveWindowID != nil {
+                mobileActiveWindowID = Self.fullDesktopWindowID
+                applyMobileWindowPauseState()
+            }
             publishTopology(from: lastAppWindows, force: true)
             try await engine.startDesktopCapture(display: display, windowID: Self.fullDesktopWindowID, fps: targetFPS)
             OpenUULogger.shared.info("CAPTURE", "started full_desktop display=\(display.displayID) res=\(display.width)x\(display.height) fps=\(targetFPS)")
@@ -288,6 +327,9 @@ final class MultiWindowCaptureManager {
             primaryWindowByBundle[bid] = primaryWindow.windowID
         }
         await syncAppWindows(forcePublish: true)
+        if mobileActiveWindowID != nil {
+            setMobileActiveWindow(primaryWindow.windowID)
+        }
         ensurePolling()
     }
 
@@ -570,6 +612,7 @@ final class MultiWindowCaptureManager {
             await engine.stopCapture()
         }
         engines.removeAll()
+        mobileActiveWindowID = nil
         windowContentInsets.removeAll()
         windowCroppedSizes.removeAll()
         lastAppWindows.removeAll()
@@ -624,6 +667,10 @@ final class MultiWindowCaptureManager {
             treatAsFloatingPopover: !isNormalWindow
         )
         engines[window.windowID] = engine
+        if let activeID = mobileActiveWindowID, isNormalWindow {
+            let shouldPause = (activeID == 0) || (window.windowID != activeID)
+            engine.setStreamPaused(shouldPause)
+        }
     }
 
     /// Maximum `windowLayer` captured as an interactive popover/menu (`NSMenu` is `101`); excludes macOS

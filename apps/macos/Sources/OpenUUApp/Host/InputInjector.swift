@@ -772,6 +772,20 @@ final class InputInjector: @unchecked Sendable {
         for info in list {
             let layer = (info[kCGWindowLayer as String] as? NSNumber)?.intValue ?? 0
             guard layer >= 0 && layer <= 105 else { continue }
+            if layer >= 20, let owner = info[kCGWindowOwnerName as String] as? String {
+                // macOS Notification Center / Control Center / Window Server / Dock maintain full-screen
+                // transparent click-through overlay layers (e.g. layer 20/23) that do not actually
+                // occlude clicks; treating them as occluders wastes ~130ms on every single click.
+                if owner == "Notification Center" || owner == "Window Server" || owner == "Control Center" {
+                    continue
+                }
+                if owner == "Dock",
+                   let dict = info[kCGWindowBounds as String] as? NSDictionary,
+                   let b = CGRect(dictionaryRepresentation: dict),
+                   b.width >= 500 && b.height >= 400 {
+                    continue
+                }
+            }
             if let alpha = (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue, alpha <= 0.01 {
                 continue
             }

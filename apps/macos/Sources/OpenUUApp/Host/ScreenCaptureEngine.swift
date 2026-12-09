@@ -63,7 +63,8 @@ final class ScreenCaptureEngine: NSObject, SCStreamOutput, @unchecked Sendable {
     private var currentConfig: SCStreamConfiguration?
     private var currentFPS: Int = 60
     private var lastTrackedSize: CGSize = .zero
-    private var isFloatingPopover: Bool = false
+    private(set) var isFloatingPopover: Bool = false
+    private var streamPaused: Bool = false
     private var isNativeMenuPopover: Bool = false
     private var hasDetectedAlphaTrim: Bool = false
     private var captureScaleFactor: CGFloat = 2.0
@@ -130,11 +131,11 @@ final class ScreenCaptureEngine: NSObject, SCStreamOutput, @unchecked Sendable {
                         targetMaxPx = 2560.0
                     }
                 case .wanRelay:
-                    // Sweet spot for desktop text clarity + 5G relay stability:
-                    // 1080p (1920px) normally, 1600px on congestion/high RTT, 1280px only on severe congestion.
-                    if linkRTTMs >= 300 && congestionLevel >= 2 {
+                    // Crisp desktop/mobile text clarity under 5 Mbps relay cap (3 Mbps video budget):
+                    // 1080p (1920px) normally, 1600px on mild congestion/RTT, 1280px on heavy congestion.
+                    if linkRTTMs >= 260 || congestionLevel >= 2 {
                         targetMaxPx = 1280.0
-                    } else if linkRTTMs >= 180 || congestionLevel >= 1 {
+                    } else if linkRTTMs >= 160 || congestionLevel >= 1 {
                         targetMaxPx = 1600.0
                     } else {
                         targetMaxPx = 1920.0
@@ -523,16 +524,16 @@ final class ScreenCaptureEngine: NSObject, SCStreamOutput, @unchecked Sendable {
         }
         // Gentle TCP slow-start ramp-up for relay sessions so the initial IDR + first frames
         // do not blow up a freshly woken 5G/TCP congestion window.
-        relayRampCapBps = 750_000
+        relayRampCapBps = 1_200_000
         let stage1 = DispatchWorkItem { [weak self] in
             guard let self, self.networkTier == .wanRelay else { return }
             if self.congestionLevel == 0 {
-                self.relayRampCapBps = 1_300_000
+                self.relayRampCapBps = 2_600_000
                 self.reconcileLiveStreamParameters()
             }
             let stage2 = DispatchWorkItem { [weak self] in
                 guard let self else { return }
-                self.relayRampCapBps = nil
+                self.relayRampCapBps = 4_900_000
                 self.relayRampWorkItem = nil
                 self.reconcileLiveStreamParameters()
             }
@@ -649,7 +650,7 @@ final class ScreenCaptureEngine: NSObject, SCStreamOutput, @unchecked Sendable {
     private func applyDynamicBitrateProperties(session: VTCompressionSession, width: Int32, height: Int32, fps: Int) {
         let targetBitrate = computeTargetBitrate(width: width, height: height, fps: fps)
         let burstMultiplier: Double = if networkTier == .wanRelay {
-            relayRampCapBps != nil ? 1.15 : 1.25
+            1.15
         } else {
             1.6
         }
@@ -673,25 +674,29 @@ final class ScreenCaptureEngine: NSObject, SCStreamOutput, @unchecked Sendable {
             let base45 = min(6_500_000, max(2_400_000, Int(Double(pixels) * 2.1)))
             bps = max(1_800_000, Int(Double(base45) * fpsFactor))
         case .wanRelay:
-            let base30 = min(2_600_000, max(1_200_000, Int(Double(pixels) * 1.35)))
-            bps = max(1_200_000, min(2_600_000, base30))
+            let base30 = min(4_900_000, max(1_200_000, Int(Double(pixels) * 2.1)))
+            bps = max(1_200_000, min(4_900_000, base30))
         }
 
         switch clientQuality.mode {
         case .auto:
-            if networkTier == .wanRelay && linkRTTMs >= 250 {
-                bps = min(bps, 1_300_000)
+            if networkTier == .wanRelay && linkRTTMs >= 260 {
+                bps = min(bps, 900_000)
+            } else if networkTier == .wanRelay && linkRTTMs >= 180 {
+                bps = min(bps, 1_800_000)
+            } else if networkTier == .wanRelay && linkRTTMs >= 120 {
+                bps = min(bps, 3_000_000)
             } else if linkRTTMs >= 160 {
                 bps = min(bps, 1_800_000)
             } else if networkTier == .wanRelay {
-                bps = min(bps, 2_400_000)
+                bps = min(bps, 4_900_000)
             }
         case .high:
             let hiTarget = Int(Double(pixels) * (networkTier == .lan ? 4.2 : 2.3) * fpsFactor)
             let hiCap = switch networkTier {
             case .lan: 16_000_000
             case .wanDirect: 10_000_000
-            case .wanRelay: 4_800_000
+            case .wanRelay: 4_900_000
             }
             bps = min(hiCap, max(bps, hiTarget))
         case .balanced:
@@ -720,7 +725,7 @@ final class ScreenCaptureEngine: NSObject, SCStreamOutput, @unchecked Sendable {
         if clientQuality.maxBitrateKbps > 0 {
             bps = min(bps, max(350_000, clientQuality.maxBitrateKbps * 1_000))
         }
-        return max(350_000, bps)
+        return max(networkTier == .wanRelay ? 280_000 : 350_000, bps)
     }
 
     deinit {
@@ -757,6 +762,17 @@ final class ScreenCaptureEngine: NSObject, SCStreamOutput, @unchecked Sendable {
         }
     }
 
+    func setStreamPaused(_ paused: Bool) {
+        captureQueue.async { [weak self] in
+            guard let self else { return }
+            let wasPaused = self.streamPaused
+            self.streamPaused = paused
+            if wasPaused && !paused {
+                self.requestKeyframeOnQueue()
+            }
+        }
+    }
+
     func requestKeyframe() {
         captureQueue.async { [weak self] in
             self?.requestKeyframeOnQueue()
@@ -764,6 +780,7 @@ final class ScreenCaptureEngine: NSObject, SCStreamOutput, @unchecked Sendable {
     }
 
     private func requestKeyframeOnQueue() {
+        guard !self.streamPaused else { return }
         self.forceNextKeyframe = true
         // Static windows and right-click context menus stop emitting SCStream frames once painted (.idle).
         // Immediately re-encode the latest captured buffer as an IDR keyframe so newly attached client surfaces
@@ -917,6 +934,7 @@ final class ScreenCaptureEngine: NSObject, SCStreamOutput, @unchecked Sendable {
     }
 
     private func encodeCapturedSampleBuffer(_ sampleBuffer: CMSampleBuffer, ignoreIdleStatus: Bool) {
+        guard !streamPaused else { return }
         guard let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer),
               compressionSession != nil else {
             return

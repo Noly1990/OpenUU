@@ -1038,12 +1038,12 @@ pub async fn bind_iroh_endpoint_with_port(
         .initial_rtt(Duration::from_millis(40))
         .keep_alive_interval(Duration::from_secs(4))
         .max_idle_timeout(Some(idle_timeout))
-        // Keep WAN/Relay QUIC send/receive windows tightly bounded (384 KB send / 512 KB stream)
-        // so congested 5G/TCP relays cannot accumulate multi-second bufferbloat, while healthy
-        // 50ms WAN direct links still sustain >60 Mbps effortlessly.
-        .stream_receive_window(VarInt::from_u32(512 * 1024))
-        .receive_window(VarInt::from_u32(1536 * 1024))
-        .send_window(384 * 1024)
+        // Keep WAN/Relay QUIC send/receive windows tightly bounded (192 KB send / 384 KB stream)
+        // so congested 5G/TCP relays (e.g. 1.5 Mbps iroh-relay limit) cannot accumulate multi-second
+        // TCP-over-TCP bufferbloat, while healthy 50ms WAN direct links still sustain >30 Mbps effortlessly.
+        .stream_receive_window(VarInt::from_u32(384 * 1024))
+        .receive_window(VarInt::from_u32(1024 * 1024))
+        .send_window(192 * 1024)
         .build();
 
     let custom_relays = parse_custom_relay_urls(&identity.wan_config.relay_url);
