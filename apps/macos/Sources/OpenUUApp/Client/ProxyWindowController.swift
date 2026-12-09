@@ -54,7 +54,10 @@ final class ProxyWindowController: NSWindowController, NSWindowDelegate {
         set { interactiveView.onTelemetrySnapshot = newValue }
     }
     private static let detachedBarPrefKey = "openuu.proxyTitlebarDetached"
+    private static let captureSystemShortcutsPrefKey = "openuu.fullDesktopCaptureSystemShortcuts"
     private var isTitlebarDetached = false
+    private var isSystemShortcutCaptureEnabled = true
+    private var systemShortcutTap: FullDesktopSystemShortcutTap?
     private var detachedBarPanel: NSPanel?
     private var detachedBarView: HoverTitlebarView?
     private var currentTitle: String = ""
@@ -107,6 +110,7 @@ final class ProxyWindowController: NSWindowController, NSWindowDelegate {
         window.initialFirstResponder = interactiveView
         self.currentTitle = title
         self.isTitlebarDetached = !isFloatingPopover && UserDefaults.standard.bool(forKey: Self.detachedBarPrefKey)
+        self.isSystemShortcutCaptureEnabled = (UserDefaults.standard.object(forKey: Self.captureSystemShortcutsPrefKey) as? Bool) ?? true
         super.init(window: window)
         window.delegate = self
         window.makeFirstResponder(interactiveView)
@@ -114,6 +118,9 @@ final class ProxyWindowController: NSWindowController, NSWindowDelegate {
         interactiveView.isHoverBarSuppressed = isTitlebarDetached
         interactiveView.onToggleDockBar = { [weak self] in
             self?.setTitlebarDetached(true)
+        }
+        interactiveView.onToggleShortcutCapture = { [weak self] in
+            self?.toggleSystemShortcutCapture()
         }
     }
 
@@ -152,6 +159,11 @@ final class ProxyWindowController: NSWindowController, NSWindowDelegate {
             barView.setTitle(currentTitle)
             barView.setAudioMuted(currentAudioMuted)
             barView.setFullDesktopMode(currentWindowID == MultiWindowCaptureManager.fullDesktopWindowID)
+            barView.setSystemShortcutCapture(
+                enabled: isSystemShortcutCaptureEnabled,
+                active: systemShortcutTap?.isRunning == true,
+                needsPermission: isSystemShortcutCaptureEnabled && !FullDesktopSystemShortcutTap.hasAccessibilityPermission
+            )
             barView.dragTargetWindow = parent
             barView.onCloseClicked = { [weak self] in
                 self?.window?.close()
@@ -167,6 +179,9 @@ final class ProxyWindowController: NSWindowController, NSWindowDelegate {
             }
             barView.onToggleDockClicked = { [weak self] in
                 self?.setTitlebarDetached(false)
+            }
+            barView.onToggleShortcutCaptureClicked = { [weak self] in
+                self?.toggleSystemShortcutCapture()
             }
 
             let panel = NSPanel(
@@ -243,17 +258,65 @@ final class ProxyWindowController: NSWindowController, NSWindowDelegate {
         }
     }
 
+    private func toggleSystemShortcutCapture() {
+        guard !isFloatingPopover, currentWindowID == MultiWindowCaptureManager.fullDesktopWindowID else { return }
+        if isSystemShortcutCaptureEnabled && systemShortcutTap?.isRunning != true && !FullDesktopSystemShortcutTap.hasAccessibilityPermission {
+            FullDesktopSystemShortcutTap.promptAccessibilityPermission()
+            syncSystemShortcutTapState()
+            return
+        }
+        isSystemShortcutCaptureEnabled.toggle()
+        UserDefaults.standard.set(isSystemShortcutCaptureEnabled, forKey: Self.captureSystemShortcutsPrefKey)
+        syncSystemShortcutTapState()
+    }
+
+    private func syncSystemShortcutTapState() {
+        let isFullDesktop = !isFloatingPopover && currentWindowID == MultiWindowCaptureManager.fullDesktopWindowID
+        if isFullDesktop && isSystemShortcutCaptureEnabled, let win = window {
+            if systemShortcutTap == nil {
+                systemShortcutTap = FullDesktopSystemShortcutTap(
+                    window: win,
+                    bridge: bridge,
+                    windowIDProvider: { [weak self] in self?.currentWindowID ?? 0 }
+                )
+            }
+            let running = systemShortcutTap?.start() ?? false
+            let needsPerm = !running && !FullDesktopSystemShortcutTap.hasAccessibilityPermission
+            interactiveView.setSystemShortcutCapture(enabled: true, active: running, needsPermission: needsPerm)
+            detachedBarView?.setSystemShortcutCapture(enabled: true, active: running, needsPermission: needsPerm)
+        } else {
+            systemShortcutTap?.stop()
+            systemShortcutTap = nil
+            interactiveView.setSystemShortcutCapture(enabled: isSystemShortcutCaptureEnabled, active: false, needsPermission: false)
+            detachedBarView?.setSystemShortcutCapture(enabled: isSystemShortcutCaptureEnabled, active: false, needsPermission: false)
+        }
+    }
+
     func closeProgrammatically() {
         isClosingProgrammatically = true
+        systemShortcutTap?.stop()
+        systemShortcutTap = nil
         teardownDetachedBar()
         window?.close()
     }
 
     func windowWillClose(_ notification: Notification) {
+        systemShortcutTap?.stop()
+        systemShortcutTap = nil
         teardownDetachedBar()
         if !isClosingProgrammatically, currentWindowID != 0 {
             onWindowClosedByUser?(currentWindowID)
         }
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        if !isFloatingPopover && currentWindowID == MultiWindowCaptureManager.fullDesktopWindowID {
+            syncSystemShortcutTapState()
+        }
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        systemShortcutTap?.handleWindowResignedKey()
     }
 
     func windowDidMove(_ notification: Notification) {
@@ -445,9 +508,13 @@ final class ProxyWindowController: NSWindowController, NSWindowDelegate {
     }
 
     func syncRemoteFrameSize(windowID: UInt32, width: UInt16, height: UInt16) {
+        let windowIDChanged = currentWindowID != windowID
         currentWindowID = windowID
         interactiveView.remoteWindowID = windowID
         detachedBarView?.setFullDesktopMode(windowID == MultiWindowCaptureManager.fullDesktopWindowID)
+        if windowIDChanged {
+            syncSystemShortcutTapState()
+        }
         lastReceivedPixelSize = (width, height)
         let logicalW = max(50, CGFloat(width) / 2.0)
         let logicalH = max(50, CGFloat(height) / 2.0)
@@ -563,6 +630,7 @@ final class ProxyInteractiveView: NSView, @preconcurrency NSTextInputClient, NSD
     var onBeforePasteShortcut: (() -> Void)?
     var onToggleAudioMute: (() -> Void)?
     var onToggleDockBar: (() -> Void)?
+    var onToggleShortcutCapture: (() -> Void)?
     var isHoverBarSuppressed: Bool = false {
         didSet {
             if isHoverBarSuppressed {
@@ -660,6 +728,9 @@ final class ProxyInteractiveView: NSView, @preconcurrency NSTextInputClient, NSD
         hoverBar.onToggleDockClicked = { [weak self] in
             self?.onToggleDockBar?()
         }
+        hoverBar.onToggleShortcutCaptureClicked = { [weak self] in
+            self?.onToggleShortcutCapture?()
+        }
         addSubview(hoverBar)
     }
 
@@ -669,6 +740,10 @@ final class ProxyInteractiveView: NSView, @preconcurrency NSTextInputClient, NSD
 
     func setAudioMuted(_ muted: Bool) {
         hoverBar.setAudioMuted(muted)
+    }
+
+    func setSystemShortcutCapture(enabled: Bool, active: Bool, needsPermission: Bool) {
+        hoverBar.setSystemShortcutCapture(enabled: enabled, active: active, needsPermission: needsPermission)
     }
 
     func refreshLocalizedStrings() {
@@ -1255,6 +1330,7 @@ final class ProxyInteractiveView: NSView, @preconcurrency NSTextInputClient, NSD
 private final class HoverTitlebarView: NSVisualEffectView {
     private let titleLabel = NSTextField(labelWithString: "")
     private let closeRemoteButton = NSButton()
+    private let shortcutCaptureButton = NSButton()
     private let dockToggleButton = NSButton()
     private let muteButton = NSButton()
     private let closeButton = NSButton()
@@ -1263,6 +1339,7 @@ private final class HoverTitlebarView: NSVisualEffectView {
     var onCloseRemoteClicked: (() -> Void)?
     var onMuteClicked: (() -> Void)?
     var onToggleDockClicked: (() -> Void)?
+    var onToggleShortcutCaptureClicked: (() -> Void)?
 
     init() {
         super.init(frame: .zero)
@@ -1290,6 +1367,17 @@ private final class HoverTitlebarView: NSVisualEffectView {
         closeRemoteButton.target = self
         closeRemoteButton.action = #selector(handleCloseRemote)
         addSubview(closeRemoteButton)
+
+        shortcutCaptureButton.bezelStyle = .inline
+        shortcutCaptureButton.isBordered = false
+        shortcutCaptureButton.title = ""
+        shortcutCaptureButton.imagePosition = .imageOnly
+        shortcutCaptureButton.contentTintColor = .secondaryLabelColor
+        shortcutCaptureButton.refusesFirstResponder = true
+        shortcutCaptureButton.isHidden = true
+        shortcutCaptureButton.target = self
+        shortcutCaptureButton.action = #selector(handleToggleShortcutCapture)
+        addSubview(shortcutCaptureButton)
 
         dockToggleButton.bezelStyle = .inline
         dockToggleButton.isBordered = false
@@ -1327,6 +1415,9 @@ private final class HoverTitlebarView: NSVisualEffectView {
     private var currentMuted = false
     private var currentIsDesktop = false
     private var currentDetached = false
+    private var currentShortcutEnabled = true
+    private var currentShortcutActive = false
+    private var currentShortcutNeedsPerm = false
 
     func refreshLocalizedStrings() {
         closeRemoteButton.title = L10n.t("proxy.close_remote")
@@ -1336,6 +1427,7 @@ private final class HoverTitlebarView: NSVisualEffectView {
         setDetached(currentDetached)
         setAudioMuted(currentMuted)
         setFullDesktopMode(currentIsDesktop)
+        setSystemShortcutCapture(enabled: currentShortcutEnabled, active: currentShortcutActive, needsPermission: currentShortcutNeedsPerm)
     }
 
     required init?(coder: NSCoder) {
@@ -1367,9 +1459,30 @@ private final class HoverTitlebarView: NSVisualEffectView {
         muteButton.toolTip = muted ? L10n.t("proxy.audio_off_tip") : L10n.t("proxy.audio_on_tip")
     }
 
+    func setSystemShortcutCapture(enabled: Bool, active: Bool, needsPermission: Bool) {
+        currentShortcutEnabled = enabled
+        currentShortcutActive = active
+        currentShortcutNeedsPerm = needsPermission
+        let cfg = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+        if active {
+            shortcutCaptureButton.image = NSImage(systemSymbolName: "command.square.fill", accessibilityDescription: L10n.t("proxy.shortcut_capture_on_a11y"))?.withSymbolConfiguration(cfg)
+            shortcutCaptureButton.contentTintColor = .systemGreen
+            shortcutCaptureButton.toolTip = L10n.t("proxy.shortcut_capture_on_tip")
+        } else if enabled && needsPermission {
+            shortcutCaptureButton.image = NSImage(systemSymbolName: "command.square", accessibilityDescription: L10n.t("proxy.shortcut_capture_perm_a11y"))?.withSymbolConfiguration(cfg)
+            shortcutCaptureButton.contentTintColor = .systemOrange
+            shortcutCaptureButton.toolTip = L10n.t("proxy.shortcut_capture_perm_tip")
+        } else {
+            shortcutCaptureButton.image = NSImage(systemSymbolName: "command.square", accessibilityDescription: L10n.t("proxy.shortcut_capture_off_a11y"))?.withSymbolConfiguration(cfg)
+            shortcutCaptureButton.contentTintColor = .secondaryLabelColor
+            shortcutCaptureButton.toolTip = L10n.t("proxy.shortcut_capture_off_tip")
+        }
+    }
+
     func setFullDesktopMode(_ isDesktop: Bool) {
         currentIsDesktop = isDesktop
         closeRemoteButton.isHidden = isDesktop
+        shortcutCaptureButton.isHidden = !isDesktop
         closeButton.title = isDesktop ? L10n.t("proxy.exit_remote") : L10n.t("proxy.close_stream")
         closeButton.toolTip = isDesktop
             ? L10n.t("proxy.exit_remote_tip")
@@ -1381,6 +1494,7 @@ private final class HoverTitlebarView: NSVisualEffectView {
     override func layout() {
         super.layout()
         let leftBtnW: CGFloat = closeRemoteButton.isHidden ? 0 : max(74, ceil(closeRemoteButton.fittingSize.width) + 6)
+        let shortcutBtnW: CGFloat = shortcutCaptureButton.isHidden ? 0 : 24
         let dockBtnW: CGFloat = 24
         let muteBtnW: CGFloat = 24
         let rightBtnW: CGFloat = max(64, ceil(closeButton.fittingSize.width) + 6)
@@ -1391,8 +1505,12 @@ private final class HoverTitlebarView: NSVisualEffectView {
         closeButton.frame = NSRect(x: bounds.width - rightBtnW - 8, y: (bounds.height - btnH) / 2, width: rightBtnW, height: btnH)
         muteButton.frame = NSRect(x: closeButton.frame.minX - muteBtnW - 4, y: (bounds.height - btnH) / 2, width: muteBtnW, height: btnH)
         dockToggleButton.frame = NSRect(x: muteButton.frame.minX - dockBtnW - 2, y: (bounds.height - btnH) / 2, width: dockBtnW, height: btnH)
+        var titleEndX = dockToggleButton.frame.minX - 6
+        if !shortcutCaptureButton.isHidden {
+            shortcutCaptureButton.frame = NSRect(x: dockToggleButton.frame.minX - shortcutBtnW - 2, y: (bounds.height - btnH) / 2, width: shortcutBtnW, height: btnH)
+            titleEndX = shortcutCaptureButton.frame.minX - 6
+        }
         let titleStartX = closeRemoteButton.isHidden ? 12 : (leftBtnW + 14)
-        let titleEndX = dockToggleButton.frame.minX - 6
         titleLabel.frame = NSRect(x: titleStartX, y: (bounds.height - 15) / 2, width: max(40, titleEndX - titleStartX), height: 15)
     }
 
@@ -1435,6 +1553,10 @@ private final class HoverTitlebarView: NSVisualEffectView {
 
     @objc private func handleToggleDock() {
         onToggleDockClicked?()
+    }
+
+    @objc private func handleToggleShortcutCapture() {
+        onToggleShortcutCaptureClicked?()
     }
 }
 

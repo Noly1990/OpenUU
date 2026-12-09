@@ -567,7 +567,9 @@ final class InputInjector: @unchecked Sendable {
             }
             if let ev = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: isDown) {
                 ev.flags = flags
-                if isRepeat {
+                if Self.isModifierKeyCode(keyCode) {
+                    ev.type = .flagsChanged
+                } else if isRepeat {
                     ev.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
                 }
                 ev.post(tap: .cghidEventTap)
@@ -1334,6 +1336,15 @@ final class InputInjector: @unchecked Sendable {
                 }
             }
             idx = end
+        }
+    }
+
+    private static func isModifierKeyCode(_ keyCode: CGKeyCode) -> Bool {
+        switch keyCode {
+        case 54, 55, 56, 58, 59, 60, 61, 62:
+            return true
+        default:
+            return false
         }
     }
 
