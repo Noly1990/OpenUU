@@ -361,6 +361,22 @@ internal static unsafe class OpenUUNativeMethods
     internal static extern int openuu_stop_remote_session(IntPtr rt, uint windowId);
 
     [DllImport(CoreDll, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int openuu_send_host_screen_power_req(
+        IntPtr rt,
+        [MarshalAs(UnmanagedType.I1)] bool screenOff
+    );
+
+    [DllImport(CoreDll, CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int openuu_send_host_screen_power_state(
+        IntPtr rt,
+        [MarshalAs(UnmanagedType.I1)] bool supported,
+        [MarshalAs(UnmanagedType.I1)] bool allowedByHost,
+        [MarshalAs(UnmanagedType.I1)] bool physicalLan,
+        [MarshalAs(UnmanagedType.I1)] bool screenOffActive,
+        byte* statusHintUtf8
+    );
+
+    [DllImport(CoreDll, CallingConvention = CallingConvention.Cdecl)]
     internal static extern void openuu_free_string(IntPtr ptr);
 
     // ========================================================================

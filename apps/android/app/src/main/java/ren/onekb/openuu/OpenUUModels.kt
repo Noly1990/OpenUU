@@ -752,7 +752,18 @@ sealed class ControlEvent {
         val linkMode: String,
         val rttMs: Int,
         val remoteAddr: String,
-        val peerOs: String = ""
+        val peerOs: String = "",
+        val physicalLan: Boolean = false
+    ) : ControlEvent()
+    data class HostScreenPowerReq(
+        val screenOff: Boolean
+    ) : ControlEvent()
+    data class HostScreenPowerState(
+        val supported: Boolean = false,
+        val allowedByHost: Boolean = false,
+        val physicalLan: Boolean = false,
+        val screenOffActive: Boolean = false,
+        val statusHint: String = ""
     ) : ControlEvent()
     data class Cursor(val kind: String, val hotspotX: Float, val hotspotY: Float) : ControlEvent()
     data class ClipboardSync(
@@ -871,7 +882,18 @@ sealed class ControlEvent {
                         linkMode = obj.optString("link_mode", "lan"),
                         rttMs = obj.optInt("rtt_ms", 0),
                         remoteAddr = obj.optString("remote_addr", ""),
-                        peerOs = obj.optString("peer_os", "")
+                        peerOs = obj.optString("peer_os", ""),
+                        physicalLan = obj.optBoolean("physical_lan", false)
+                    )
+                    "host_screen_power_req" -> HostScreenPowerReq(
+                        screenOff = obj.optBoolean("screen_off", false)
+                    )
+                    "host_screen_power_state" -> HostScreenPowerState(
+                        supported = obj.optBoolean("supported", false),
+                        allowedByHost = obj.optBoolean("allowed_by_host", false),
+                        physicalLan = obj.optBoolean("physical_lan", false),
+                        screenOffActive = obj.optBoolean("screen_off_active", false),
+                        statusHint = obj.optString("status_hint", "")
                     )
                     "cursor" -> Cursor(
                         kind = obj.optString("kind", "arrow"),
@@ -923,6 +945,9 @@ data class LocalHostUiState(
     val connectedClientName: String = "",
     val linkBadge: String = "",
     val qualityBadge: String = "",
+    val isPhysicalLanSession: Boolean = false,
+    val allowLanScreenOff: Boolean = false,
+    val isScreenOffActive: Boolean = false,
     val isStreamingScreen: Boolean = false,
     val openWindowCount: Int = 0,
     val encodedFrames: Long = 0L,

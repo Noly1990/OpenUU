@@ -623,6 +623,42 @@ Java_ren_onekb_openuu_OpenUUNativeBridge_nativeSendAppAction(
 }
 
 extern "C" JNIEXPORT jint JNICALL
+Java_ren_onekb_openuu_OpenUUNativeBridge_nativeSendHostScreenPowerReq(
+    JNIEnv * /*env*/,
+    jclass /*clazz*/,
+    jlong handle,
+    jboolean screen_off
+) {
+    auto entry = lookup_entry(static_cast<uint64_t>(handle));
+    if (!entry || !entry->rt) return -1;
+    return openuu_send_host_screen_power_req(entry->rt, screen_off == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT jint JNICALL
+Java_ren_onekb_openuu_OpenUUNativeBridge_nativeSendHostScreenPowerState(
+    JNIEnv *env,
+    jclass /*clazz*/,
+    jlong handle,
+    jboolean supported,
+    jboolean allowed_by_host,
+    jboolean physical_lan,
+    jboolean screen_off_active,
+    jstring status_hint
+) {
+    auto entry = lookup_entry(static_cast<uint64_t>(handle));
+    if (!entry || !entry->rt) return -1;
+    std::string hint = jstring_to_utf8(env, status_hint);
+    return openuu_send_host_screen_power_state(
+        entry->rt,
+        supported == JNI_TRUE,
+        allowed_by_host == JNI_TRUE,
+        physical_lan == JNI_TRUE,
+        screen_off_active == JNI_TRUE,
+        hint.c_str()
+    );
+}
+
+extern "C" JNIEXPORT jint JNICALL
 Java_ren_onekb_openuu_OpenUUNativeBridge_nativeStartRemoteSession(
     JNIEnv *env,
     jclass /*clazz*/,

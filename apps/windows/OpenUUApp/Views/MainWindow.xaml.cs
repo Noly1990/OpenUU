@@ -214,18 +214,20 @@ public partial class MainWindow : Window
                 if (total > 0)
                 {
                     countPill.Visibility = Visibility.Visible;
-                    int conn = _state.ConnectedHostCount;
-                    countTxt.Text = conn > 0 ? $"{conn}/{total}" : $"{total}";
-                    countPill.Background = conn > 0
+                    int online = _state.OnlineDeviceCount;
+                    countTxt.Text = online > 0 ? $"{online}/{total}" : $"{total}";
+                    countPill.Background = online > 0
                         ? (SolidColorBrush)FindResource("OnlineGreenSoft")
                         : new SolidColorBrush(System.Windows.Media.Color.FromRgb(226, 232, 240));
-                    countTxt.Foreground = conn > 0
+                    countTxt.Foreground = online > 0
                         ? (SolidColorBrush)FindResource("OnlineGreen")
                         : new SolidColorBrush(System.Windows.Media.Color.FromRgb(71, 85, 105));
+                    countPill.ToolTip = L10n.F("sidebar.devices_badge_tip", online, total, _state.ConnectedHostCount);
                 }
                 else
                 {
                     countPill.Visibility = Visibility.Collapsed;
+                    countPill.ToolTip = null;
                 }
             }
 

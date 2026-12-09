@@ -4,6 +4,60 @@ This file tracks key updates for each OpenUU release and stays in sync with GitH
 
 本文件记录 OpenUU 各版本的核心更新内容，并与 GitHub Releases 发布说明保持同步。自 `v0.7.15` 起，所有发布说明均同步提供**英文**与**简体中文**版本。
 
+## [v0.10.5-exp.1] - 2026-12-09 (Beta Pre-release / 预览版)
+
+### English
+
+#### 🐧 Native Linux Client & Host Support (X11 & Wayland, #1, #26)
+- **Full Native GTK4 + Libadwaita + GStreamer Desktop App (`openuu-linux`)**:
+  - Added native Linux Client & Host packages (`.deb` and portable `.tar.gz` for `amd64` and `arm64`), supporting Linux Mint 22.3+ (X11) and Ubuntu 24.04 / 26.04+ (GNOME Wayland).
+  - Supports `XComposite` single-app window & full-desktop streaming on X11, and `xdg-desktop-portal` + PipeWire + companion GNOME Shell Extension for single-window streaming on GNOME Wayland, with built-in auto-update check and multi-mirror release downloads.
+
+#### 🛡️ Physical-LAN Security Boundary & Android LAN Screen-Off (#34, #36)
+- **Host-Verified Direct Physical LAN Enforcement**:
+  - Added strict host-side physical LAN verification in `openuu-core`, validating local routing source IPs and physical NIC subnet masks while excluding WAN relays, public IPv4/IPv6 P2P, Tailscale CGNAT (`100.64.0.0/10`), Fake-IP (`198.18.0.0/15`), and virtual VPN/overlay adapters (`utun`/`tun`/`wg`/`zt`/`wintun`).
+- **macOS "Mode C: Virtual Display Isolation" Restricted to Physical LAN (#36)**:
+  - Mode C now activates only during verified direct physical LAN sessions (and no longer keeps an idle virtual monitor attached while disconnected). Non-LAN sessions or mid-session network switches automatically fall back to **Mode A: Main Display** and return shared windows to the main physical screen.
+- **Android Enhanced Multi-Window LAN Screen-Off (#34)**:
+  - Added an explicit **"Allow Screen-Off on LAN"** toggle on the Android host card (disabled by default). When enabled over a verified physical LAN session, the physical display panel can be powered off via `SurfaceControl` / `DisplayControl` (Android 10–16) without triggering OS lockscreen sleep while virtual app windows continue streaming.
+  - Added a phone screen-off / wake toggle button to macOS and Windows remote window capsule toolbars (and detached titlebars), with instant fail-safe screen wake on disconnect, link change, physical Power key press, notification action, or daemon exit.
+
+#### 🌐 Complete 10-Language GUI & Core Status Localization (#37)
+- **End-to-End Core Connection & Window Tag Translation**:
+  - Audited and localized all remaining `openuu-core` connection progress messages, NAT hole-punching / coordinator prompts, and window location tags (Minimized, Fullscreen, Virtual Display, External Display, Other Desktop) across macOS, Windows, Android, and iOS in all **10 languages** (Simplified Chinese, Traditional Chinese, English, Japanese, Korean, German, French, Spanish, Portuguese, and Russian).
+
+#### 📱 Web Mobile Soft-Keyboard Input & Desktop Device Badge (#35)
+- **Web Client Mobile IME & Input Bar (#35)**:
+  - Fixed mobile browser soft-keyboard text entry not appearing on remote hosts and added a dedicated mobile input bar with full IME composition/commit support.
+- **Online Device Count Badge (macOS & Windows)**:
+  - Updated the sidebar **Devices** badge to display `online / total` devices in real time (with tooltip breakdown of online, total, and currently connected hosts).
+
+### 简体中文
+
+#### 🐧 原生 Linux 客户端与被控端正式支持（X11 & Wayland，#1, #26）
+- **原生 GTK4 + Libadwaita + GStreamer 桌面应用（`openuu-linux`）**：
+  - 新增 Linux 原生主控端与被控端安装包（提供 `amd64` 与 `arm64` 架构的 `.deb` 及免安装 `.tar.gz`），支持 Linux Mint 22.3+（X11）与 Ubuntu 24.04 / 26.04+（GNOME Wayland）。
+  - X11 下支持 `XComposite` 单应用多窗口与全局桌面串流；GNOME Wayland 下支持 `xdg-desktop-portal` + PipeWire 及配套 GNOME Shell 扩展实现单窗口捕获，并接入应用内自动检查更新与多镜像下载。
+
+#### 🛡️ 物理局域网安全门禁与 Android 多窗口局域网熄屏被控（#34, #36）
+- **被控端物理局域网直连硬校验**：
+  - `openuu-core` 新增本地路由源地址与物理网卡子网掩码联合校验，严格排除中继、公网 IPv4/IPv6 直连、Tailscale CGNAT（`100.64.0.0/10`）、Fake-IP（`198.18.0.0/15`）及 `utun`/`tun`/`wg`/`zt`/`wintun` 等异地虚拟组网网卡。
+- **macOS「方案C：虚拟副屏隔离」限制为仅局域网可用（#36）**：
+  - 方案C仅在活跃会话通过物理局域网校验时启用（空闲无连接时不再常驻挂载虚拟显示器）；跨网远控或中途切网时将自动回退至 **「方案A：主屏模式」** 并将受控窗口归还至主屏幕。
+- **Android 多窗口增强模式局域网熄屏被控（#34）**：
+  - Android 被控端多窗口增强模式卡片新增 **「局域网被控允许熄屏」** 授权开关（默认关闭）。在物理局域网直连下开启后，可通过 `SurfaceControl` / `DisplayControl`（兼容 Android 10–16）仅关闭手机物理屏幕面板供电而不触发系统锁屏休眠，多窗口虚拟屏继续满帧运行。
+  - macOS 与 Windows 远控窗口悬浮胶囊栏（及外置分离标题栏）新增手机熄屏/唤醒按钮；断连、切出局域网、手机按物理电源键、通知栏点击「恢复亮屏」或守护进程退出时均会自动立即恢复亮屏。
+
+#### 🌐 全平台 10 种语言核心状态与界面翻译补齐（#37）
+- **连接进度与窗口状态全链路本地化**：
+  - 全面排查并补齐 `openuu-core` 连接握手进度、NAT 穿透提示、寻址错误及窗口位置标签（已最小化、全屏、虚拟屏、外接屏、其他桌面）在 macOS、Windows、Android 与 iOS 全部 **10 种语言**（简中、繁中、英、日、韩、德、法、西、葡、俄）下的翻译映射，修复非中文系统下部分状态提示仍显示中文的问题。
+
+#### 📱 Web 端手机软键盘输入修复与设备列表在线计数优化（#35）
+- **Web 客户端手机软键盘与专用输入栏（#35）**：
+  - 修复手机浏览器访问 Web 端时软键盘输入无法上屏的问题，新增移动端专用输入栏与输入法（IME）整句上屏支持。
+- **桌面端设备列表在线计数徽标（macOS & Windows）**：
+  - 侧边栏「设备列表」徽标升级为实时显示 `在线设备数 / 总设备数`，悬停提示同步展示在线数、设备总数及当前已连接会话数。
+
 ## [v0.10.3] - 2026-12-09
 
 ### English

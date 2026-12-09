@@ -1,0 +1,81 @@
+name: Build Linux Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            deb_arch: amd64
+            portable_arch: x86_64
+          - runner: ubuntu-24.04-arm
+            deb_arch: arm64
+            portable_arch: arm64
+
+    runs-on: ${{ matrix.runner }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux GTK4, GStreamer, PipeWire/PulseAudio, and X11 build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            pkg-config \
+            dpkg-dev \
+            libgtk-4-dev \
+            libadwaita-1-dev \
+            libgstreamer1.0-dev \
+            libgstreamer-plugins-base1.0-dev \
+            libpulse-dev \
+            libx11-dev \
+            libxcomposite-dev \
+            libxdamage-dev \
+            libxfixes-dev \
+            libxtst-dev \
+            libxrandr-dev
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            crates/openuu-linux
+
+      - name: Build OpenUU Linux .deb and portable .tar.gz
+        run: |
+          chmod +x ./scripts/build-linux.sh
+          CARGO_TARGET_DIR="${RUNNER_TEMP}/openuu-linux-target" ./scripts/build-linux.sh
+
+      - name: Stage Linux release artifacts
+        run: |
+          mkdir -p build/release-linux-${{ matrix.deb_arch }}
+          cp -f build/linux/OpenUU-Linux-${{ matrix.deb_arch }}.deb build/release-linux-${{ matrix.deb_arch }}/
+          cp -f build/linux/OpenUU-Linux-${{ matrix.portable_arch }}.tar.gz build/release-linux-${{ matrix.deb_arch }}/
+          (
+            cd build/release-linux-${{ matrix.deb_arch }}
+            sha256sum OpenUU-Linux-* > SHA256SUMS-linux-${{ matrix.deb_arch }}.txt
+            cat SHA256SUMS-linux-${{ matrix.deb_arch }}.txt
+          )
+
+      - name: Upload Linux build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: openuu-linux-${{ matrix.deb_arch }}
+          path: build/release-linux-${{ matrix.deb_arch }}/
+          if-no-files-found: error

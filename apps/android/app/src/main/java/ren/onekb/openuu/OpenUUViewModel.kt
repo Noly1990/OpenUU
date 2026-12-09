@@ -329,6 +329,11 @@ class OpenUUViewModel(application: Application) : AndroidViewModel(application),
     )
     val hostQualityPreset: StateFlow<StreamQualityPreset> = _hostQualityPreset.asStateFlow()
 
+    private val _allowLanScreenOff = MutableStateFlow(
+        hostPrefs.getBoolean("allow_lan_screen_off", false)
+    )
+    val allowLanScreenOff: StateFlow<Boolean> = _allowLanScreenOff.asStateFlow()
+
     private val _isAccessibilityEnabled = MutableStateFlow(
         OpenUURemoteInputService.isEnabledInSettings(appContext)
     )
@@ -491,6 +496,33 @@ class OpenUUViewModel(application: Application) : AndroidViewModel(application),
                     }
                 )
             }
+        }
+    }
+
+    fun setAllowLanScreenOff(allowed: Boolean) {
+        hostPrefs.edit().putBoolean("allow_lan_screen_off", allowed).apply()
+        _allowLanScreenOff.value = allowed
+        if (localHostState.value.isRunning) {
+            runCatching {
+                appContext.startService(
+                    android.content.Intent(appContext, AndroidHostService::class.java).apply {
+                        action = AndroidHostService.ACTION_UPDATE_ALLOW_LAN_SCREEN_OFF
+                        putExtra(AndroidHostService.EXTRA_ALLOW_LAN_SCREEN_OFF, allowed)
+                    }
+                )
+            }
+        }
+    }
+
+    fun setLocalHostScreenOffNow(screenOff: Boolean) {
+        if (!localHostState.value.isRunning) return
+        runCatching {
+            appContext.startService(
+                android.content.Intent(appContext, AndroidHostService::class.java).apply {
+                    action = AndroidHostService.ACTION_SET_HOST_SCREEN_OFF
+                    putExtra(AndroidHostService.EXTRA_SCREEN_OFF_TARGET, screenOff)
+                }
+            )
         }
     }
 

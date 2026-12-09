@@ -80,6 +80,14 @@ struct ParentToProxyWindowSpec: Codable, Sendable, Equatable {
     let suggestedOriginY: Float
 }
 
+struct HostScreenPowerSnapshot: Codable, Equatable, Sendable {
+    var supported: Bool = false
+    var allowedByHost: Bool = false
+    var physicalLan: Bool = false
+    var screenOffActive: Bool = false
+    var statusHint: String = ""
+}
+
 struct ParentToProxyControl: Codable, Sendable {
     enum Kind: String, Codable, Sendable {
         case syncInitialState
@@ -92,6 +100,7 @@ struct ParentToProxyControl: Codable, Sendable {
         case setQualityMode
         case setWanJitterMode
         case setRemoteHostOS
+        case setHostScreenPower
         case setLanguage
         case updateBadge
         case updateIcon
@@ -118,6 +127,7 @@ struct ParentToProxyControl: Codable, Sendable {
     var filePath: String? = nil
     var receivedBytes: UInt64? = nil
     var totalBytes: UInt64? = nil
+    var hostScreenPower: HostScreenPowerSnapshot? = nil
 }
 
 struct ProxyToParentControl: Codable, Sendable {
@@ -132,6 +142,7 @@ struct ProxyToParentControl: Codable, Sendable {
         case beforePasteShortcut
         case toggleAudioMute
         case setQualityMode
+        case setHostScreenOff
         case windowClosedByUser
         case cancelIncomingBlob
         case reopenRequested
@@ -165,6 +176,7 @@ struct ProxyToParentControl: Codable, Sendable {
     var filePaths: [String]? = nil
     var blobID: String? = nil
     var qualityMode: UInt32? = nil
+    var boolValue: Bool? = nil
     var telemetry: VideoStreamTelemetry? = nil
 }
 

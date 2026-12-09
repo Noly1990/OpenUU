@@ -248,6 +248,14 @@ public sealed class IdentitySnapshotModel
     public List<TrustedPeerModel> TrustedPeers { get; set; } = new();
 }
 
+public sealed record HostScreenPowerSnapshot(
+    bool Supported = false,
+    bool AllowedByHost = false,
+    bool PhysicalLan = false,
+    bool ScreenOffActive = false,
+    string StatusHint = ""
+);
+
 public sealed class RemoteAppWindowBrief
 {
     [JsonPropertyName("window_id")]
@@ -485,6 +493,24 @@ public sealed class ControlEventMessage
 
     [JsonPropertyName("peer_os")]
     public string? PeerOs { get; set; }
+
+    [JsonPropertyName("physical_lan")]
+    public bool? PhysicalLan { get; set; }
+
+    [JsonPropertyName("screen_off")]
+    public bool? ScreenOff { get; set; }
+
+    [JsonPropertyName("supported")]
+    public bool? Supported { get; set; }
+
+    [JsonPropertyName("allowed_by_host")]
+    public bool? AllowedByHost { get; set; }
+
+    [JsonPropertyName("screen_off_active")]
+    public bool? ScreenOffActive { get; set; }
+
+    [JsonPropertyName("status_hint")]
+    public string? StatusHint { get; set; }
 
     [JsonPropertyName("include_installed")]
     public bool? IncludeInstalled { get; set; }

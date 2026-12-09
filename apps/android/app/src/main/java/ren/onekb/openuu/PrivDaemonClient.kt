@@ -52,6 +52,7 @@ class PrivDaemonClient(
         dy: Float,
         isContinuous: Boolean
     ) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    private val onScreenPowerChanged: (active: Boolean, ok: Boolean) -> Unit = { _, _ -> },
     private val onDisconnected: () -> Unit
 ) {
     companion object {
@@ -357,6 +358,13 @@ class PrivDaemonClient(
         }
     )
 
+    fun setPhysicalScreenOff(screenOff: Boolean): Boolean = sendCmd(
+        JSONObject().apply {
+            put("cmd", "set_screen_off")
+            put("screen_off", screenOff)
+        }
+    )
+
     private fun sendCmd(obj: JSONObject): Boolean {
         val bytes = obj.toString().toByteArray(Charsets.UTF_8)
         synchronized(writeLock) {
@@ -477,6 +485,12 @@ class PrivDaemonClient(
                     obj.optDouble("dx", 0.0).toFloat(),
                     obj.optDouble("dy", 0.0).toFloat(),
                     obj.optBoolean("continuous", true)
+                )
+            }
+            "screen_power" -> {
+                onScreenPowerChanged(
+                    obj.optBoolean("active", false),
+                    obj.optBoolean("ok", false)
                 )
             }
         }

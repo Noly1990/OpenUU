@@ -256,6 +256,23 @@ enum L10n {
         "已获取最新在线地址，正在初始化第 2 次穿透重连...": "core.exact.retry_2nd",
         "检测到本机网络通道可能已失效，正在重建打洞组件并自动重试...": "core.exact.rebuild_net",
         "重试连接超时（22s）：请检查双方网络/代理或自建中继连通性": "core.exact.retry_timeout",
+        "正在通过加密中继节点寻呼远端主机...": "core.exact.paging_relay",
+        "正在穿透双端路由器 NAT 防火墙，协商最优低延迟路径...": "core.exact.traversing_nat",
+        "直连打洞响应较慢，正在并行等待加密中继通道兜底握手（已用时 6s）...": "core.exact.slow_direct_6s",
+        "跨网链路延迟较高，仍在持续重试握手中（已用时 11s）...": "core.exact.high_latency_11s",
+        "仍在等待远端主机响应（16s / 22s 超时保护，请确认被控端在线）...": "core.exact.waiting_host_16s",
+        "直连握手超时，正在切换跨网穿透重试...": "core.exact.direct_timeout_retry",
+        "跨网握手超时：远端主机未响应身份认证": "core.exact.wan_handshake_timeout",
+        "连接超时：对方设备离线或中继/UDP 不可达": "core.exact.timeout_offline",
+        "握手超时：远端主机未响应身份认证": "core.exact.handshake_timeout",
+        "未配置设备码寻址服务器地址 (coord_url)": "core.exact.no_coord_url",
+        "未获取到有效的发布版本信息": "core.exact.no_valid_release",
+        "未获取到有效的测试版发布信息": "core.exact.no_valid_beta",
+        "已最小化": "core.exact.win_minimized",
+        "全屏": "core.exact.win_fullscreen",
+        "其他桌面": "core.exact.win_other_space",
+        "虚拟屏": "core.exact.win_virtual_display",
+        "外接屏": "core.exact.win_external_display",
     ]
 
     private static func translateCoreExtra(_ raw: String, extra: [String: String]) -> String? {
@@ -337,6 +354,81 @@ enum L10n {
         if raw.hasPrefix("寻址服务注册失败: ") {
             return fmt("core.tpl.coord_reg_fail", String(raw.dropFirst("寻址服务注册失败: ".count)))
         }
+        if raw.hasPrefix("跨网组件启动失败: ") {
+            return fmt("core.tpl.wan_start_fail", String(raw.dropFirst("跨网组件启动失败: ".count)))
+        }
+        if raw.hasPrefix("寻址注册拒绝: ") {
+            return fmt("core.tpl.coord_reg_rejected", translateCoreMessage(String(raw.dropFirst("寻址注册拒绝: ".count))))
+        }
+        if raw.hasPrefix("中继在线（寻址服务暂不可达，可用连接串直连: "), raw.hasSuffix("）") {
+            return fmt("core.tpl.relay_online_coord_down", String(raw.dropFirst("中继在线（寻址服务暂不可达，可用连接串直连: ".count).dropLast()))
+        }
+        if raw.hasPrefix("寻址服务连接失败: ") {
+            return fmt("core.tpl.coord_conn_fail", String(raw.dropFirst("寻址服务连接失败: ".count)))
+        }
+        if raw.hasPrefix("发现同局域网设备 "), raw.hasSuffix("，正在建立局域网高速直连...") {
+            return fmt("core.tpl.found_lan_device", String(raw.dropFirst("发现同局域网设备 ".count).dropLast("，正在建立局域网高速直连...".count)))
+        }
+        if raw.hasPrefix("正在连接寻址服务验证设备码 "), raw.hasSuffix("...") {
+            return fmt("core.tpl.verifying_code", String(raw.dropFirst("正在连接寻址服务验证设备码 ".count).dropLast(3)))
+        }
+        if raw.hasPrefix("正在通过已信任设备密钥获取 "), raw.hasSuffix(" 最新在线地址...") {
+            return fmt("core.tpl.trusted_key_lookup", String(raw.dropFirst("正在通过已信任设备密钥获取 ".count).dropLast(" 最新在线地址...".count)))
+        }
+        if raw.hasPrefix("正在查询已信任设备 "), raw.hasSuffix(" 的最新在线地址...") {
+            return fmt("core.tpl.trusted_device_lookup", String(raw.dropFirst("正在查询已信任设备 ".count).dropLast(" 的最新在线地址...".count)))
+        }
+        if raw.hasPrefix("检测到同网段内网地址 "), raw.hasSuffix("，正在并发竞速内网直连与跨网穿透...") {
+            return fmt("core.tpl.same_subnet_race", String(raw.dropFirst("检测到同网段内网地址 ".count).dropLast("，正在并发竞速内网直连与跨网穿透...".count)))
+        }
+        if raw.hasPrefix("正在并发发起 IPv6 / UDP 打洞（"), raw.hasSuffix(" 个候选地址）与中继保底握手...") {
+            return fmt("core.tpl.race_ipv6_udp", String(raw.dropFirst("正在并发发起 IPv6 / UDP 打洞（".count).dropLast(" 个候选地址）与中继保底握手...".count)))
+        }
+        if raw.hasPrefix("正在并发发起 P2P 打洞（"), raw.hasSuffix(" 个候选地址）与加密中继握手...") {
+            return fmt("core.tpl.race_p2p", String(raw.dropFirst("正在并发发起 P2P 打洞（".count).dropLast(" 个候选地址）与加密中继握手...".count)))
+        }
+        if raw.hasPrefix("正在向 "), raw.hasSuffix(" 个候选直连地址发起 UDP / IPv6 穿透...") {
+            return fmt("core.tpl.direct_udp_ipv6", String(raw.dropFirst("正在向 ".count).dropLast(" 个候选直连地址发起 UDP / IPv6 穿透...".count)))
+        }
+        if raw.hasPrefix("网络隧道已打通（"), raw.hasSuffix("），正在校验访问密码与设备身份...") {
+            return fmt("core.tpl.tunnel_established", trFrag(String(raw.dropFirst("网络隧道已打通（".count).dropLast("），正在校验访问密码与设备身份...".count))))
+        }
+        if raw.hasPrefix("connected to host: ") {
+            return fmt("core.tpl.connected_to_host", trFrag(String(raw.dropFirst("connected to host: ".count))))
+        }
+        if raw.hasPrefix("查询寻址服务失败: ") {
+            return fmt("core.tpl.coord_query_fail", String(raw.dropFirst("查询寻址服务失败: ".count)))
+        }
+        if raw.hasPrefix("寻址服务返回 HTTP ") {
+            return fmt("core.tpl.coord_http_err", String(raw.dropFirst("寻址服务返回 HTTP ".count)))
+        }
+        if raw.hasPrefix("解析寻址响应失败: ") {
+            return fmt("core.tpl.coord_parse_fail", String(raw.dropFirst("解析寻址响应失败: ".count)))
+        }
+        if raw.hasPrefix("批量查询寻址服务失败: ") {
+            return fmt("core.tpl.coord_batch_query_fail", String(raw.dropFirst("批量查询寻址服务失败: ".count)))
+        }
+        if raw.hasPrefix("解析批量寻址响应失败: ") {
+            return fmt("core.tpl.coord_batch_parse_fail", String(raw.dropFirst("解析批量寻址响应失败: ".count)))
+        }
+        if raw.hasPrefix("请求更新接口失败: ") {
+            return fmt("core.tpl.update_req_fail", String(raw.dropFirst("请求更新接口失败: ".count)))
+        }
+        if raw.hasPrefix("更新接口返回 HTTP ") {
+            return fmt("core.tpl.update_http_err", String(raw.dropFirst("更新接口返回 HTTP ".count)))
+        }
+        if raw.hasPrefix("解析版本信息失败: ") {
+            return fmt("core.tpl.update_parse_fail", String(raw.dropFirst("解析版本信息失败: ".count)))
+        }
+        if raw.hasPrefix("请求更新列表失败: ") {
+            return fmt("core.tpl.update_list_req_fail", String(raw.dropFirst("请求更新列表失败: ".count)))
+        }
+        if raw.hasPrefix("解析版本列表失败: ") {
+            return fmt("core.tpl.update_list_parse_fail", String(raw.dropFirst("解析版本列表失败: ".count)))
+        }
+        if raw.hasPrefix("HTTP 客户端初始化失败: ") {
+            return fmt("core.tpl.http_client_init_fail", String(raw.dropFirst("HTTP 客户端初始化失败: ".count)))
+        }
         let replaced = trFrag(raw)
         if replaced != raw { return replaced }
         return nil
@@ -361,7 +453,7 @@ enum L10n {
         if raw.hasPrefix("error: ") {
             let inner = String(raw.dropFirst("error: ".count))
             let translatedInner = translateCoreMessage(inner)
-            return lang == .en ? "Error: \(translatedInner)" : "錯誤：\(translatedInner)"
+            return lang == .zhHant ? "錯誤：\(translatedInner)" : "Error: \(translatedInner)"
         }
 
         // Prefix & pattern matches
@@ -467,6 +559,14 @@ enum L10n {
         if raw.hasPrefix("解析版本信息失败: ") {
             let detail = String(raw.dropFirst("解析版本信息失败: ".count))
             return lang == .zhHant ? "解析版本資訊失敗: \(detail)" : "Failed to parse version info: \(detail)"
+        }
+        if raw.hasPrefix("请求更新列表失败: ") {
+            let detail = String(raw.dropFirst("请求更新列表失败: ".count))
+            return lang == .zhHant ? "請求更新清單失敗: \(detail)" : "Failed to fetch release list: \(detail)"
+        }
+        if raw.hasPrefix("解析版本列表失败: ") {
+            let detail = String(raw.dropFirst("解析版本列表失败: ".count))
+            return lang == .zhHant ? "解析版本清單失敗: \(detail)" : "Failed to parse release list: \(detail)"
         }
         if raw.hasPrefix("HTTP 客户端初始化失败: ") {
             let detail = String(raw.dropFirst("HTTP 客户端初始化失败: ".count))
@@ -584,6 +684,17 @@ enum L10n {
         "设备代码不存在或访问密码错误": CorePair(zhHant: "裝置代碼不存在或存取密碼錯誤", en: "Invalid device code or access password"),
         "尝试次数过多，请稍后再试": CorePair(zhHant: "嘗試次數過多，請稍後再試", en: "Too many attempts, please try again later"),
         "未配置设备码寻址服务器地址 (coord_url)": CorePair(zhHant: "未設定裝置碼尋址伺服器位址 (coord_url)", en: "Signaling server address (coord_url) is not configured"),
+        "直连握手超时，正在切换跨网穿透重试...": CorePair(zhHant: "直連交握逾時，正在切換跨網穿透重試...", en: "Direct handshake timed out, switching to WAN traversal retry..."),
+        "跨网握手超时：远端主机未响应身份认证": CorePair(zhHant: "跨網交握逾時：遠端主機未回應身分驗證", en: "WAN handshake timed out: remote host did not respond to auth"),
+        "连接超时：对方设备离线或中继/UDP 不可达": CorePair(zhHant: "連線逾時：對方裝置離線或中繼/UDP 無法連線", en: "Connection timed out: remote device offline or relay/UDP unreachable"),
+        "握手超时：远端主机未响应身份认证": CorePair(zhHant: "交握逾時：遠端主機未回應身分驗證", en: "Handshake timed out: remote host did not respond to auth"),
+        "未获取到有效的发布版本信息": CorePair(zhHant: "未取得有效的發佈版本資訊", en: "No valid release info received"),
+        "未获取到有效的测试版发布信息": CorePair(zhHant: "未取得有效的測試版發佈資訊", en: "No valid beta release info received"),
+        "已最小化": CorePair(zhHant: "已最小化", en: "Minimized"),
+        "全屏": CorePair(zhHant: "全螢幕", en: "Fullscreen"),
+        "其他桌面": CorePair(zhHant: "其他桌面", en: "Other Space"),
+        "虚拟屏": CorePair(zhHant: "虛擬螢幕", en: "Virtual Display"),
+        "外接屏": CorePair(zhHant: "外接螢幕", en: "External Display"),
     ]
 
     // MARK: - Localized String Table
@@ -653,6 +764,7 @@ enum L10n {
         "sidebar.host_running": Entry(zhHans: "本机被控：已开启", zhHant: "本機被控：已開啟", en: "Host Mode: On"),
         "sidebar.host_stopped": Entry(zhHans: "本机被控：未开启", zhHant: "本機被控：未開啟", en: "Host Mode: Off"),
         "sidebar.concurrent_summary": Entry(zhHans: "并发远控：%d 台 · %d 窗", zhHant: "並行遠控：%d 台 · %d 窗", en: "Active: %d host(s) · %d win"),
+        "sidebar.devices_badge_tip": Entry(zhHans: "在线 %d 台 / 共 %d 台（当前已连接 %d 台）", zhHant: "線上 %d 台 / 共 %d 台（目前已連線 %d 台）", en: "%d online / %d total (%d connected)"),
         "sidebar.disconnect_all": Entry(zhHans: "全部断开远控", zhHant: "全部中斷遠控", en: "Disconnect All"),
         "btn.add_device": Entry(zhHans: "添加受控设备", zhHant: "新增受控裝置", en: "Add Device"),
         "btn.copy_diag_logs": Entry(zhHans: "复制诊断日志", zhHant: "複製診斷日誌", en: "Copy Logs"),
@@ -1566,5 +1678,13 @@ enum L10n {
         "community.image_unavailable": Entry(zhHans: "图片暂未上传或加载失败", zhHant: "圖片暫未上傳或載入失敗", en: "Image unavailable"),
         "community.copied": Entry(zhHans: "已复制", zhHant: "已複製", en: "Copied"),
         "community.open_link": Entry(zhHans: "打开链接", zhHant: "開啟連結", en: "Open Link"),
+        "settings.scheme_virtual_lan_only_hint": Entry(zhHans: "仅在物理局域网直连被控时生效；跨网远控时将自动回退为主屏模式。", zhHant: "僅在實體區域網路直連被控時生效；跨網遠控時將自動退回主螢幕模式。", en: "Active only on direct physical LAN connections; remote WAN sessions automatically fall back to Main Display mode."),
+        "settings.scheme_virtual_wan_fallback_hint": Entry(zhHans: "当前为非物理局域网连接，已自动回退为主屏模式（方案C仅支持局域网直连）。", zhHant: "目前為非實體區域網路連線，已自動退回主螢幕模式（方案C僅支援區域網路直連）。", en: "Current session is outside physical LAN — automatically fell back to Main Display mode (Mode C is LAN-only)."),
+        "log.virtual_display_lan_only_fallback": Entry(zhHans: "[被控端] 当前为非物理局域网连接，已自动回退为主屏模式（方案C仅限局域网）", zhHant: "[被控端] 目前為非實體區域網路連線，已自動退回主螢幕模式（方案C僅限區域網路）", en: "[Host] Non-LAN session detected; fell back to Main Display mode (Mode C is LAN-only)"),
+        "log.virtual_display_armed_lan_only": Entry(zhHans: "[被控端] 已选择方案C（将在物理局域网直连被控时自动启用）", zhHant: "[被控端] 已選擇方案C（將在實體區域網路直連被控時自動啟用）", en: "[Host] Mode C selected (will activate automatically on direct physical LAN connections)"),
+        "proxy.phone_screen_off_tip": Entry(zhHans: "熄灭被控手机屏幕（局域网省电防烧屏）", zhHant: "熄滅被控手機螢幕（區域網路省電防烙印）", en: "Turn Off Phone Screen (LAN Power Saving)"),
+        "proxy.phone_screen_wake_tip": Entry(zhHans: "被控手机已熄屏 · 点击恢复亮屏", zhHant: "被控手機已熄屏 · 點擊恢復亮屏", en: "Phone Screen Is Off · Click to Wake"),
+        "proxy.phone_screen_off_lan_only_tip": Entry(zhHans: "手机熄屏仅支持物理局域网直连", zhHant: "手機熄屏僅支援實體區域網路直連", en: "Phone Screen-Off Is Available on Physical LAN Only"),
+        "proxy.phone_screen_off_disabled_host_tip": Entry(zhHans: "请先在被控手机端开启「局域网被控允许熄屏」", zhHant: "請先在被控手機端開啟「區域網路被控允許熄屏」", en: "Enable \"Allow Screen-Off on LAN\" on the Phone First"),
     ]
 }

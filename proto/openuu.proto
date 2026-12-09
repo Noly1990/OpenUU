@@ -52,6 +52,10 @@ message ControlEnvelope {
     // 9. Snug-Style Mobile Viewport Fitting, Font Zoom & App Library Lifecycle
     MobileViewportRequest mobile_viewport = 65;
     AppActionRequest app_action = 66;
+
+    // 10. LAN-Only Host Physical Screen Power Control (Android Enhanced Multi-Window #34)
+    HostScreenPowerRequest host_screen_power_req = 67;
+    HostScreenPowerState host_screen_power_state = 68;
   }
 }
 
@@ -333,4 +337,16 @@ message AppActionRequest {
   string bundle_id = 2;
   uint32 pid = 3;
   uint32 window_id = 4;
+}
+
+message HostScreenPowerRequest {
+  bool screen_off = 1;         // true = turn off host physical panel (LAN only), false = restore screen on
+}
+
+message HostScreenPowerState {
+  bool supported = 1;          // true when Host supports physical panel power-off (Android Enhanced Mode)
+  bool allowed_by_host = 2;    // true when user enabled "Allow Screen-Off on LAN" on the Host device
+  bool physical_lan = 3;       // true when Host verified direct physical LAN connection
+  bool screen_off_active = 4;  // current physical display panel off state
+  string status_hint = 5;      // "ok", "disabled_on_host", "lan_only", "unsupported", "failed"
 }

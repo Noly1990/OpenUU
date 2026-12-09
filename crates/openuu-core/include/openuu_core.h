@@ -416,6 +416,22 @@ int32_t openuu_stop_remote_session(
     uint32_t window_id
 );
 
+/// Request Host to toggle physical display panel off/on during a verified physical LAN session (Client -> Host).
+int32_t openuu_send_host_screen_power_req(
+    OpenUURuntime *rt,
+    bool screen_off
+);
+
+/// Report Host's physical display power capability, local authorization, LAN status, and active state (Host -> Client).
+int32_t openuu_send_host_screen_power_state(
+    OpenUURuntime *rt,
+    bool supported,
+    bool allowed_by_host,
+    bool physical_lan,
+    bool screen_off_active,
+    const char *status_hint
+);
+
 /// Returns the compiled OpenUU Core semantic version string (e.g. "0.7.0").
 /// Caller must free with `openuu_free_string`.
 char *openuu_get_core_version(void);

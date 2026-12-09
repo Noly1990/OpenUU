@@ -44,6 +44,7 @@ final class RemotePeerSession: ObservableObject, Identifiable {
     private var lastLinkRTT: UInt32 = 0
     @Published var remoteHostName: String = ""
     @Published var remotePeerOS: String = ""
+    @Published var hostScreenPower = HostScreenPowerSnapshot()
     @Published var remoteApps: [RemoteAppSummary] = []
     @Published var openWindowCount: Int = 0
     @Published var qualityMode: StreamQualityMode = .auto
@@ -252,6 +253,21 @@ final class RemotePeerSession: ObservableObject, Identifiable {
                     self.lastLinkRTT = rtt
                     self.linkBadge = rtt > 0 ? "\(tier.label) · \(rtt)ms" : tier.label
                     self.onStateMutated?()
+                case "host_screen_power_state":
+                    let snap = HostScreenPowerSnapshot(
+                        supported: evt.supported ?? false,
+                        allowedByHost: evt.allowed_by_host ?? false,
+                        physicalLan: evt.physical_lan ?? false,
+                        screenOffActive: evt.screen_off_active ?? false,
+                        statusHint: evt.status_hint ?? ""
+                    )
+                    if self.hostScreenPower != snap {
+                        self.hostScreenPower = snap
+                        self.broadcastToSessionProxies(
+                            ParentToProxyControl(kind: .setHostScreenPower, hostScreenPower: snap)
+                        )
+                        self.onStateMutated?()
+                    }
                 case "cursor":
                     if let kind = evt.kind {
                         self.broadcastToSessionProxies(ParentToProxyControl(kind: .cursorUpdate, cursorKind: kind))
@@ -402,6 +418,12 @@ final class RemotePeerSession: ObservableObject, Identifiable {
                 to: appKey
             )
         }
+        if hostScreenPower.supported {
+            dockProxyManager.ipcServer.sendControl(
+                ParentToProxyControl(kind: .setHostScreenPower, hostScreenPower: hostScreenPower),
+                to: appKey
+            )
+        }
         for (winID, boundKey) in windowToDockKey where boundKey == appKey && !locallyClosedWindows.contains(winID) {
             if let item = knownWindows[winID] {
                 sendTopologySpec(for: item, to: appKey)
@@ -482,6 +504,11 @@ final class RemotePeerSession: ObservableObject, Identifiable {
         case .setQualityMode:
             if let raw = msg.qualityMode, let mode = StreamQualityMode(rawValue: raw) {
                 applyStreamQuality(mode: mode, preferHEVC: preferHEVC)
+            }
+
+        case .setHostScreenOff:
+            if let targetOff = msg.boolValue {
+                bridge.sendHostScreenPowerRequest(screenOff: targetOff)
             }
 
         case .cancelIncomingBlob:

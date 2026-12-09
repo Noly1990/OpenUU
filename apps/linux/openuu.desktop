@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=OpenUU
+Name[zh_CN]=OpenUU
+GenericName=Single-Window & Full-Screen Remote Control
+GenericName[zh_CN]=单应用窗口与整屏远程控制
+Comment=Low-latency P2P single-window and full-desktop remote control for X11 and Wayland
+Comment[zh_CN]=支持 X11 与 Wayland 的低延迟 P2P 单应用独立窗口及整屏远程控制
+Exec=/usr/bin/openuu
+Icon=openuu
+Terminal=false
+Categories=Network;RemoteAccess;GTK;
+Keywords=remote;desktop;quic;wayland;x11;openuu;远控;远程桌面;
+StartupNotify=true
+StartupWMClass=ren.onekb.openuu

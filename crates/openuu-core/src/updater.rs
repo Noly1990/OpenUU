@@ -247,6 +247,41 @@ fn select_platform_asset<'a>(
             .iter()
             .copied()
             .find(|a| a.name.to_ascii_lowercase().ends_with(".ipa")),
+        "linux" | "linux-deb" | "linux-appimage" => {
+            let prefer_appimage = plat == "linux-appimage";
+            let matches_arch = |n: &str| -> bool {
+                (is_arm && (n.contains("arm64") || n.contains("aarch64")))
+                    || (is_x86 && (n.contains("amd64") || n.contains("x86_64") || n.contains("x64")))
+            };
+            let primary_ext = if prefer_appimage { ".appimage" } else { ".deb" };
+            let secondary_ext = if prefer_appimage { ".deb" } else { ".appimage" };
+
+            valid
+                .iter()
+                .copied()
+                .find(|a| {
+                    let n = a.name.to_ascii_lowercase();
+                    n.ends_with(primary_ext) && matches_arch(&n)
+                })
+                .or_else(|| {
+                    valid.iter().copied().find(|a| {
+                        let n = a.name.to_ascii_lowercase();
+                        n.ends_with(secondary_ext) && matches_arch(&n)
+                    })
+                })
+                .or_else(|| {
+                    valid.iter().copied().find(|a| {
+                        let n = a.name.to_ascii_lowercase();
+                        n.contains("linux") && n.ends_with(".tar.gz") && matches_arch(&n)
+                    })
+                })
+                .or_else(|| {
+                    valid.iter().copied().find(|a| {
+                        let n = a.name.to_ascii_lowercase();
+                        n.ends_with(primary_ext) || n.ends_with(secondary_ext)
+                    })
+                })
+        }
         _ => None,
     }
 }
@@ -582,6 +617,21 @@ mod tests {
                     "name": "OpenUU-v0.8.0-iOS-unsigned.ipa",
                     "size": 14680064,
                     "browser_download_url": "https://github.com/onekb/OpenUU/releases/download/v0.8.0/OpenUU-v0.8.0-iOS-unsigned.ipa"
+                },
+                {
+                    "name": "OpenUU-v0.8.0-Linux-amd64.deb",
+                    "size": 8388608,
+                    "browser_download_url": "https://github.com/onekb/OpenUU/releases/download/v0.8.0/OpenUU-v0.8.0-Linux-amd64.deb"
+                },
+                {
+                    "name": "OpenUU-v0.8.0-Linux-arm64.deb",
+                    "size": 8126464,
+                    "browser_download_url": "https://github.com/onekb/OpenUU/releases/download/v0.8.0/OpenUU-v0.8.0-Linux-arm64.deb"
+                },
+                {
+                    "name": "OpenUU-v0.8.0-Linux-x86_64.AppImage",
+                    "size": 12582912,
+                    "browser_download_url": "https://github.com/onekb/OpenUU/releases/download/v0.8.0/OpenUU-v0.8.0-Linux-x86_64.AppImage"
                 }
             ]
         }"####;
@@ -623,9 +673,30 @@ mod tests {
         assert_eq!(and_res.asset_name, "OpenUU-v0.8.0-Android-arm64.apk");
 
         let ios_res =
-            parse_release_payload(payload, UpdateChannel::Stable, "0.7.0", "ios", "arm64").unwrap();
+            parse_release_payload(payload.clone(), UpdateChannel::Stable, "0.7.0", "ios", "arm64").unwrap();
         assert!(ios_res.has_update);
         assert_eq!(ios_res.asset_name, "OpenUU-v0.8.0-iOS-unsigned.ipa");
+
+        let linux_deb =
+            parse_release_payload(payload.clone(), UpdateChannel::Stable, "0.7.0", "linux", "x86_64")
+                .unwrap();
+        assert!(linux_deb.has_update);
+        assert_eq!(linux_deb.asset_name, "OpenUU-v0.8.0-Linux-amd64.deb");
+
+        let linux_arm =
+            parse_release_payload(payload.clone(), UpdateChannel::Stable, "0.7.0", "linux", "aarch64")
+                .unwrap();
+        assert_eq!(linux_arm.asset_name, "OpenUU-v0.8.0-Linux-arm64.deb");
+
+        let linux_appimage = parse_release_payload(
+            payload,
+            UpdateChannel::Stable,
+            "0.7.0",
+            "linux-appimage",
+            "x86_64",
+        )
+        .unwrap();
+        assert_eq!(linux_appimage.asset_name, "OpenUU-v0.8.0-Linux-x86_64.AppImage");
 
         // Channel selection across stable + prerelease list
         let mixed: Vec<GithubReleasePayload> = serde_json::from_str(

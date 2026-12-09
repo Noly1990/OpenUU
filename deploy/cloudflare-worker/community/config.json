@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "refresh_interval_sec": 1800,
-  "updated_at": "2026-12-09T01:55:00Z",
+  "updated_at": "2026-12-09T13:34:00Z",
   "locales": {
     "zh-Hans": {
       "group_chat": {
@@ -30,6 +30,17 @@
         "entry_title": "公告",
         "entry_image_path": "",
         "items": [
+          {
+            "id": "2026-12-09-v0105-mode-c-lan-zh",
+            "title": "v0.10.5 调整预告：「方案C：虚拟副屏隔离」将限制为仅局域网可用",
+            "summary": "为防范异地后台隐蔽控机风险，自 v0.10.5 起，虚拟副屏隔离及后续熄屏、防窥功能将仅支持物理局域网直连。",
+            "body": "### v0.10.5 安全策略调整说明\n\n自下个版本（**v0.10.5**）起，macOS 被控端的 **「方案C：虚拟副屏隔离」** 将调整为**仅支持物理局域网直连**。\n\n#### 调整原因\n无论是现有的「方案C」，还是近期用户反馈的桌面防窥屏/关显示器（#19）、手机多窗口熄屏被控（#34），核心特征都是**被控设备的物理屏幕不显示实时操作画面**。\n\n这类能力在本地双机协同场景下确实实用，但一旦在公网远控中开放，极易被恶意利用于异地后台静默控机，存在较大的安全风险。经过评估，OpenUU 决定划定统一的安全边界：**所有虚拟屏隔离、熄屏与防窥类功能，仅开放给物理局域网直连场景。**\n\n#### v0.10.5 升级后的变化\n- **局域网直连（同一办公室/家庭 Wi-Fi 或有线网）**：不受影响，「方案C」可照常使用；后续的手机熄屏被控等功能也将在此范围内支持。\n- **跨网远控（公网 P2P / 中继 / 异地虚拟组网）**：连接建立或切换至非局域网环境时，被控端会自动切回 **「方案A：主屏模式」**，并将虚拟副屏中的窗口归还至主屏幕显示。\n\n提前向大家说明，感谢理解与支持。",
+            "image_path": "",
+            "link_label": "前往 GitHub 公告留言 (#36)",
+            "link_url": "https://github.com/onekb/OpenUU/issues/36",
+            "published_at": "2026-12-09T13:34:00Z",
+            "pinned": false
+          },
           {
             "id": "2026-12-09-community-rules-zh",
             "title": "OpenUU 官方社群正式启用及群规说明",
@@ -83,6 +94,17 @@
         "entry_image_path": "",
         "items": [
           {
+            "id": "2026-12-09-v0105-mode-c-lan-zh-hant",
+            "title": "v0.10.5 調整預告：「方案C：虛擬副螢幕隔離」將限制為僅區域網路可用",
+            "summary": "為防範異地背景隱蔽控機風險，自 v0.10.5 起，虛擬副螢幕隔離及後續熄屏、防窺功能將僅支援實體區域網路直連。",
+            "body": "### v0.10.5 安全策略調整說明\n\n自下個版本（**v0.10.5**）起，macOS 被控端的 **「方案C：虛擬副螢幕隔離」** 將調整為**僅支援實體區域網路直連**。\n\n#### 調整原因\n無論是現有的「方案C」，還是近期使用者回饋的桌面防窺螢幕／關閉顯示器（#19）、手機多視窗熄屏被控（#34），核心特徵都是**被控裝置的實體螢幕不顯示即時操作畫面**。\n\n這類能力在本地雙機協同場景下確實實用，但一旦在公網遠控中開放，極易被惡意利用於異地背景靜默控機，存在較大的安全風險。經過評估，OpenUU 決定劃定統一的安全邊界：**所有虛擬螢幕隔離、熄屏與防窺類功能，僅開放給實體區域網路直連場景。**\n\n#### v0.10.5 升級後的變化\n- **區域網路直連（同一辦公室／家庭 Wi-Fi 或有線網路）**：不受影響，「方案C」可照常使用；後續的手機熄屏被控等功能也將在此範圍內支援。\n- **跨網遠控（公網 P2P／中繼／異地虛擬組網）**：連線建立或切換至非區域網路環境時，被控端會自動切回 **「方案A：主螢幕模式」**，並將虛擬副螢幕中的視窗歸還至主螢幕顯示。\n\n提前向大家說明，感謝理解與支持。",
+            "image_path": "",
+            "link_label": "前往 GitHub 公告留言 (#36)",
+            "link_url": "https://github.com/onekb/OpenUU/issues/36",
+            "published_at": "2026-12-09T13:34:00Z",
+            "pinned": false
+          },
+          {
             "id": "2026-12-09-community-rules-zh-hant",
             "title": "OpenUU 官方社群正式啟用與群規說明",
             "summary": "官方交流群現已開放，入群前請閱讀並遵守社群規範。",
@@ -123,6 +145,17 @@
         "entry_title": "Announcements",
         "entry_image_path": "",
         "items": [
+          {
+            "id": "2026-12-09-v0105-mode-c-lan-en",
+            "title": "v0.10.5 Notice: \"Mode C: Virtual Display Isolation\" Will Be Restricted to LAN",
+            "summary": "To prevent silent background control abuse over WAN, starting in v0.10.5, virtual display isolation and upcoming screen-off/privacy features will only be available on local networks.",
+            "body": "### v0.10.5 Security Policy Notice\n\nStarting in **v0.10.5**, macOS **\"Mode C: Virtual Display Isolation\"** will only be supported over **direct physical LAN connections**.\n\n#### Why We Are Making This Change\nMode C — along with recently requested features such as desktop privacy/screen-off mode (#19) and Android multi-window screen-off control (#34) — shares one key characteristic: **remote operations are not visible on the host device's physical screen**.\n\nWhile practical for side-by-side multi-device workflows, allowing hidden-screen control over the internet introduces serious risks of covert remote abuse. After careful evaluation, OpenUU is setting a unified security boundary: **virtual display isolation, screen-off, and privacy modes are strictly limited to physical LAN connections.**\n\n#### What Changes in v0.10.5\n- **Direct LAN (same office/home Wi-Fi or Ethernet)**: No change — Mode C continues to work as before, and upcoming LAN screen-off features will be supported within this scope.\n- **Remote Connections (Public P2P / Relay / Virtual VPNs)**: When connected outside a physical LAN, the host will automatically switch back to **\"Mode A: Main Display\"** and move shared windows back onto the main screen.\n\nWe are sharing this notice in advance — thank you for your understanding and support.",
+            "image_path": "",
+            "link_label": "Discuss on GitHub (#36)",
+            "link_url": "https://github.com/onekb/OpenUU/issues/36",
+            "published_at": "2026-12-09T13:34:00Z",
+            "pinned": false
+          },
           {
             "id": "2026-12-09-community-rules-en",
             "title": "OpenUU Official Community is Now Open — Group Rules",

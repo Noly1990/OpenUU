@@ -3004,7 +3004,7 @@ private fun RunningAppLibraryCard(
                                     val stateTag = when {
                                         win.isMinimized -> tr("ws.win_minimized")
                                         win.isFullscreen -> tr("ws.win_fullscreen")
-                                        win.locationHint.isNotBlank() -> win.locationHint
+                                        win.locationHint.isNotBlank() -> L10n.translateCoreMessage(win.locationHint)
                                         else -> ""
                                     }
                                     if (stateTag.isNotEmpty()) {

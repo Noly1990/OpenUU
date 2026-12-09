@@ -215,6 +215,15 @@ final class AppState: ObservableObject {
             applyCaptureScheme()
         }
     }
+    @Published var hasActiveHostClient: Bool = false
+    @Published var isHostSessionPhysicalLan: Bool = false
+    @Published var isVirtualDisplayFallbackForWan: Bool = false
+
+    /// Mode C (Virtual Display Isolation) is strictly permitted ONLY during an active,
+    /// Host-verified direct physical LAN session (v0.10.5 security policy).
+    var effectiveUseVirtualDisplay: Bool {
+        isHostRunning && hasActiveHostClient && isHostSessionPhysicalLan && captureScheme == .virtualDisplay
+    }
     @Published var hasAccessibilityPermission: Bool = InputInjector.hasAccessibilityPermission(prompt: false)
     @Published var hasScreenRecordingPermission: Bool = CGPreflightScreenCaptureAccess()
     @Published var hasDirectCapturePermission: Bool = false
@@ -365,6 +374,14 @@ final class AppState: ObservableObject {
         sessions.values.filter { $0.phase.isConnected }.count
     }
 
+    var onlineDeviceCount: Int {
+        deviceBook.devices.reduce(0) { acc, dev in
+            let isOnline = (deviceBook.presenceByID[dev.id]?.isOnline == true)
+                || (sessions[dev.id]?.phase.isConnected == true)
+            return acc + (isOnline ? 1 : 0)
+        }
+    }
+
     var totalOpenRemoteWindows: Int {
         sessions.values.reduce(0) { $0 + $1.openWindowCount }
     }
@@ -474,6 +491,9 @@ final class AppState: ObservableObject {
                     guard let self else { return }
                     self.statusLog = L10n.f("log.host_prefix", L10n.translateCoreMessage(msg))
                     if msg.hasPrefix("client connected:") {
+                        self.hasActiveHostClient = true
+                        self.isHostSessionPhysicalLan = false
+                        self.reconcileEffectiveCaptureScheme(reason: "client_connected")
                         self.mobileViewportCoordinator.cancelDisconnectGrace()
                         self.clientRequestedAudioEnabled = true
                         self.clientRequestedMuteHost = nil
@@ -487,6 +507,10 @@ final class AppState: ObservableObject {
                             await self.pushHostAppListToClient()
                         }
                     } else if msg.contains("disconnected") {
+                        self.hasActiveHostClient = false
+                        self.isHostSessionPhysicalLan = false
+                        self.isVirtualDisplayFallbackForWan = false
+                        self.reconcileEffectiveCaptureScheme(reason: "disconnected")
                         self.clientRequestedAudioEnabled = true
                         self.clientRequestedMuteHost = nil
                         self.lastHostLinkTier = nil
@@ -513,14 +537,18 @@ final class AppState: ObservableObject {
             case "link_quality":
                 let modeRaw = evt.link_mode ?? "lan"
                 let rtt = evt.rtt_ms ?? 0
+                let physLan = evt.physical_lan ?? false
                 let tier = StreamNetworkTier(rawValue: modeRaw) ?? .lan
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
+                        self.hasActiveHostClient = true
+                        self.isHostSessionPhysicalLan = physLan
                         self.captureManager.networkTier = tier
                         self.captureManager.linkRTTMs = rtt
                         self.lastHostLinkTier = tier
                         self.lastHostLinkRTT = rtt
                         self.hostLinkBadge = rtt > 0 ? "\(tier.label) · \(rtt)ms" : tier.label
+                        self.reconcileEffectiveCaptureScheme(reason: "link_quality")
                     }
                 }
             case "stream_quality":
@@ -587,7 +615,7 @@ final class AppState: ObservableObject {
                             hasDisconnectGraceOverride: hasGraceOverride,
                             disconnectGraceSecs: graceSecs,
                             forceRestoreAll: forceRestoreAll,
-                            keepDesktopVirtualDisplay: self.captureScheme == .virtualDisplay
+                            keepDesktopVirtualDisplay: self.effectiveUseVirtualDisplay
                         )
                         // In-place physical screen fitting never relocates open windows onto a virtual display.
                         self.inputInjector.setMobileViewportTarget(
@@ -625,7 +653,7 @@ final class AppState: ObservableObject {
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
                         self.captureManager.isRelocationPaused = false
-                        if self.captureScheme == .virtualDisplay {
+                        if self.effectiveUseVirtualDisplay {
                             self.inputInjector.setVirtualDisplayID(self.virtualDisplayManager.displayID)
                         }
                         Task { @MainActor in
@@ -731,7 +759,7 @@ final class AppState: ObservableObject {
             }
         }
         captureManager.virtualDisplayManager = virtualDisplayManager
-        captureManager.useVirtualDisplayMode = (captureScheme == .virtualDisplay)
+        captureManager.useVirtualDisplayMode = false
         captureManager.dynamicResolutionEnabled = dynamicResolutionBoost
         captureManager.targetFPS = targetFPS
         virtualDisplayManager.onDisplayIDChanged = { [weak self] displayID in
@@ -1236,7 +1264,7 @@ final class AppState: ObservableObject {
         if let tier = lastHostLinkTier {
             hostLinkBadge = lastHostLinkRTT > 0 ? "\(tier.label) · \(lastHostLinkRTT)ms" : tier.label
         }
-        if statusLog == "就绪" || statusLog == "就緒" || statusLog == "Ready" {
+        if ["就绪", "就緒", "Ready", "準備完了", "준비됨", "Bereit", "Listo", "Prêt", "Pronto", "Готово"].contains(statusLog) {
             statusLog = L10n.t("status.ready")
         }
         for sess in sessions.values {
@@ -1490,12 +1518,13 @@ final class AppState: ObservableObject {
         isHostRunning = true
         syncHostDiagState()
         refreshIdentitySnapshot()
-        if captureScheme == .virtualDisplay {
-            applyCaptureScheme()
-        }
+        reconcileEffectiveCaptureScheme(reason: "host_started")
     }
 
     func stopHostService() async {
+        hasActiveHostClient = false
+        isHostSessionPhysicalLan = false
+        isVirtualDisplayFallbackForWan = false
         await mobileViewportCoordinator.restoreAll(destroyMobileVirtualDisplay: true)
         await captureManager.stopAll()
         activeStreamCount = 0
@@ -1520,17 +1549,17 @@ final class AppState: ObservableObject {
         if mobileViewportCoordinator.activeSpec?.enabled == true {
             mobileViewportCoordinator.scheduleDisconnectGraceRestore(
                 seconds: mobileViewportCoordinator.configuredDisconnectGraceSeconds,
-                keepDesktopVirtualDisplay: captureScheme == .virtualDisplay
+                keepDesktopVirtualDisplay: effectiveUseVirtualDisplay
             ) { [weak self] in
                 guard let self else { return }
                 self.inputInjector.setMobileViewportTarget(onlyMobileWindow: false, targetWindowID: 0)
-                if self.captureScheme != .virtualDisplay {
+                if !self.effectiveUseVirtualDisplay {
                     self.inputInjector.setVirtualDisplayID(0)
                 }
             }
         } else {
             inputInjector.setMobileViewportTarget(onlyMobileWindow: false, targetWindowID: 0)
-            if captureScheme != .virtualDisplay {
+            if !effectiveUseVirtualDisplay {
                 inputInjector.setVirtualDisplayID(0)
                 virtualDisplayManager.destroyVirtualDisplay()
             }
@@ -1918,34 +1947,75 @@ final class AppState: ObservableObject {
     }
 
     func applyCaptureScheme() {
-        let useVirtual = (captureScheme == .virtualDisplay)
-        captureManager.useVirtualDisplayMode = useVirtual
-        captureManager.isRelocationPaused = false
-        if useVirtual {
-            let ok = virtualDisplayManager.ensureVirtualDisplay()
-            statusLog = ok
-                ? L10n.t("log.virtual_display_on")
-                : L10n.t("log.virtual_display_fallback")
-            if !ok {
-                captureManager.useVirtualDisplayMode = false
-                inputInjector.setVirtualDisplayID(0)
-            } else {
-                inputInjector.setVirtualDisplayID(virtualDisplayManager.displayID)
+        reconcileEffectiveCaptureScheme(reason: "user_changed")
+    }
+
+    func reconcileEffectiveCaptureScheme(reason: String) {
+        if captureScheme == .virtualDisplay && isHostRunning && hasActiveHostClient && !isHostSessionPhysicalLan {
+            let wasFallback = isVirtualDisplayFallbackForWan
+            isVirtualDisplayFallbackForWan = true
+            let neededTeardown = captureManager.useVirtualDisplayMode
+                || (virtualDisplayManager.isActive && !virtualDisplayManager.isMobileViewportActive)
+            captureManager.useVirtualDisplayMode = false
+            inputInjector.setVirtualDisplayID(0)
+            if virtualDisplayManager.isActive && !virtualDisplayManager.isMobileViewportActive {
+                virtualDisplayManager.destroyVirtualDisplay()
+            }
+            if (!wasFallback && reason == "link_quality") || reason == "user_changed" || neededTeardown {
+                statusLog = L10n.t("log.virtual_display_lan_only_fallback")
+            }
+            if neededTeardown {
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    let ready = await self.virtualDisplayManager.ensureVirtualDisplayReady()
-                    if ready {
-                        self.inputInjector.setVirtualDisplayID(self.virtualDisplayManager.displayID)
-                        await self.captureManager.syncNow()
+                    await self?.captureManager.syncNow()
+                }
+            }
+            return
+        }
+
+        isVirtualDisplayFallbackForWan = false
+
+        if effectiveUseVirtualDisplay {
+            let alreadyActive = captureManager.useVirtualDisplayMode && virtualDisplayManager.isActive
+            captureManager.useVirtualDisplayMode = true
+            captureManager.isRelocationPaused = false
+            if !alreadyActive {
+                let ok = virtualDisplayManager.ensureVirtualDisplay()
+                statusLog = ok
+                    ? L10n.t("log.virtual_display_on")
+                    : L10n.t("log.virtual_display_fallback")
+                if !ok {
+                    captureManager.useVirtualDisplayMode = false
+                    inputInjector.setVirtualDisplayID(0)
+                } else {
+                    inputInjector.setVirtualDisplayID(virtualDisplayManager.displayID)
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        let ready = await self.virtualDisplayManager.ensureVirtualDisplayReady()
+                        if ready && self.effectiveUseVirtualDisplay {
+                            self.inputInjector.setVirtualDisplayID(self.virtualDisplayManager.displayID)
+                            await self.captureManager.syncNow()
+                        }
                     }
                 }
             }
         } else {
+            let wasIsolating = captureManager.useVirtualDisplayMode
+                || (virtualDisplayManager.isActive && !virtualDisplayManager.isMobileViewportActive)
+            captureManager.useVirtualDisplayMode = false
+            captureManager.isRelocationPaused = false
             inputInjector.setVirtualDisplayID(0)
-            virtualDisplayManager.destroyVirtualDisplay()
-            statusLog = L10n.t("log.main_display_restored")
-            Task { @MainActor [weak self] in
-                await self?.captureManager.syncNow()
+            if virtualDisplayManager.isActive && !virtualDisplayManager.isMobileViewportActive {
+                virtualDisplayManager.destroyVirtualDisplay()
+            }
+            if reason == "user_changed" {
+                statusLog = (captureScheme == .virtualDisplay)
+                    ? L10n.t("log.virtual_display_armed_lan_only")
+                    : L10n.t("log.main_display_restored")
+            }
+            if wasIsolating {
+                Task { @MainActor [weak self] in
+                    await self?.captureManager.syncNow()
+                }
             }
         }
     }

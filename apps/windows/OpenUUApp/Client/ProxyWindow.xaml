@@ -87,6 +87,7 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <Button x:Name="CloseRemoteBtn"
@@ -153,8 +154,19 @@
                         Foreground="#E2E8F0"
                         Style="{StaticResource DarkCapsuleButtonStyle}" />
 
-                <Button x:Name="MuteAudioBtn"
+                <Button x:Name="HostScreenBtn"
                         Grid.Column="4"
+                        Content="📱"
+                        Click="HostScreenBtn_Click"
+                        Padding="7,3"
+                        Margin="0,0,4,0"
+                        FontSize="11"
+                        Foreground="#CBD5E1"
+                        Visibility="Collapsed"
+                        Style="{StaticResource DarkCapsuleButtonStyle}" />
+
+                <Button x:Name="MuteAudioBtn"
+                        Grid.Column="5"
                         Content="🔊"
                         Click="MuteAudioBtn_Click"
                         ToolTip="{DynamicResource L_proxy_audio_on_tip}"
@@ -165,7 +177,7 @@
                         Style="{StaticResource DarkCapsuleButtonStyle}" />
 
                 <Button x:Name="CloseStreamBtn"
-                        Grid.Column="5"
+                        Grid.Column="6"
                         Content="{DynamicResource L_proxy_close_stream}"
                         Click="CloseStreamBtn_Click"
                         ToolTip="{DynamicResource L_proxy_close_stream_tip}"

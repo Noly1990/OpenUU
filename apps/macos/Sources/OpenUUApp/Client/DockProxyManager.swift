@@ -562,6 +562,7 @@ final class DockProxyRunner: NSObject, NSApplicationDelegate {
     private var isAudioMuted = false
     private var currentQualityMode: StreamQualityMode = .auto
     private var remoteHostOS: String = ""
+    private var currentHostScreenPower = HostScreenPowerSnapshot()
     private var isTerminatingProgrammatically = false
     private var parentWatchTimer: Timer?
     private var hasLaunched = false
@@ -875,6 +876,14 @@ final class DockProxyRunner: NSObject, NSApplicationDelegate {
                 }
             }
 
+        case .setHostScreenPower:
+            if let snap = msg.hostScreenPower {
+                currentHostScreenPower = snap
+                for ctrl in proxyWindows.values {
+                    ctrl.setHostScreenPower(snap)
+                }
+            }
+
         case .setLanguage:
             if let langRaw = msg.stringValue {
                 AppLanguageManager.shared.applyExternalLanguage(langRaw)
@@ -1016,11 +1025,15 @@ final class DockProxyRunner: NSObject, NSApplicationDelegate {
         controller.setAudioMuted(isAudioMuted)
         controller.setQualityMode(currentQualityMode)
         controller.setRemoteHostOS(remoteHostOS)
+        controller.setHostScreenPower(currentHostScreenPower)
         controller.onToggleAudioMute = { [weak self] in
             self?.ipcClient.sendControl(ProxyToParentControl(kind: .toggleAudioMute))
         }
         controller.onSelectQualityMode = { [weak self] mode in
             self?.ipcClient.sendControl(ProxyToParentControl(kind: .setQualityMode, qualityMode: mode.rawValue))
+        }
+        controller.onRequestHostScreenOff = { [weak self] screenOff in
+            self?.ipcClient.sendControl(ProxyToParentControl(kind: .setHostScreenOff, boolValue: screenOff))
         }
         controller.onBeforePasteShortcut = { [weak self] in
             self?.ipcClient.sendControl(ProxyToParentControl(kind: .beforePasteShortcut))

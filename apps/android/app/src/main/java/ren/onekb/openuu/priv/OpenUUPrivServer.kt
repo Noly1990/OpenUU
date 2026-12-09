@@ -63,7 +63,7 @@ import kotlin.system.exitProcess
 object OpenUUPrivServer {
 
     const val PROTOCOL_MAGIC: Int = 0x4F555550 // "OUUP"
-    const val SERVER_VERSION: Int = 709
+    const val SERVER_VERSION: Int = 710
 
     // Desktop-calibrated Retina VirtualDisplay defaults:
     // 832x1536 px -> 416x768 pt desktop window (1:1 Retina, fits 13"/14" laptops & 1080p@125% displays unscaled).
@@ -156,6 +156,23 @@ object OpenUUPrivServer {
     @Volatile
     private var activeBaseDpi: Int = DEFAULT_APP_BASE_DPI
 
+    private const val SC_POWER_MODE_OFF: Int = 0
+    private const val SC_POWER_MODE_NORMAL: Int = 2
+    private val screenPowerLock = Any()
+    @Volatile
+    private var physicalScreenOffActive: Boolean = false
+    private val poweredOffDisplayTokens = LinkedHashSet<android.os.IBinder>()
+    private var cachedDisplayControlClass: Class<*>? = null
+    private var triedLoadingDisplayControl: Boolean = false
+
+    private val keepAwakeHeartbeatRunnable = object : Runnable {
+        override fun run() {
+            if (!physicalScreenOffActive) return
+            pokePowerManagerUserActivity()
+            mainHandler.postDelayed(this, 8_000L)
+        }
+    }
+
     @JvmStatic
     fun main(args: Array<String>) {
         if (args.size < 2) {
@@ -214,6 +231,12 @@ object OpenUUPrivServer {
 
         println("OPENUU_PRIV_READY port=$port uid=${Process.myUid()}")
         System.out.flush()
+
+        Runtime.getRuntime().addShutdownHook(
+            Thread({
+                restorePhysicalScreenOnFailSafe("jvm_shutdown")
+            }, "OpenUUPrivScreenRestore")
+        )
 
         Thread({
             acceptLoop(serverSocket, expectedToken.toByteArray(Charsets.UTF_8))
@@ -327,6 +350,9 @@ object OpenUUPrivServer {
             // Client socket closed or reset
         } finally {
             clientOutRef?.let { activeClientStreams.remove(it) }
+            if (activeClientStreams.isEmpty()) {
+                restorePhysicalScreenOnFailSafe("last_client_disconnected")
+            }
             runCatching { socket.close() }
         }
     }
@@ -473,7 +499,19 @@ object OpenUUPrivServer {
                 val target = resolveWindowForInput(winId) ?: return
                 inputInjector?.injectPasteKey(target.displayId)
             }
+            "set_screen_off" -> {
+                val targetOff = obj.optBoolean("screen_off", false)
+                val ok = setPhysicalScreenOff(targetOff, if (targetOff) "remote_or_host_req" else "restore_req")
+                sendEventJson(
+                    JSONObject().apply {
+                        put("event", "screen_power")
+                        put("active", physicalScreenOffActive)
+                        put("ok", ok)
+                    }
+                )
+            }
             "shutdown" -> {
+                restorePhysicalScreenOnFailSafe("shutdown_cmd")
                 closeAllWindows()
                 sendEventJsonTo(replyStream, JSONObject().put("event", "bye"))
                 exitProcess(0)
@@ -937,6 +975,7 @@ object OpenUUPrivServer {
     }
 
     private fun closeAllWindows() {
+        restorePhysicalScreenOnFailSafe("close_all_windows")
         val all = synchronized(windowsLock) {
             val copy = windowsById.values.toList()
             windowsById.clear()
@@ -1001,6 +1040,198 @@ object OpenUUPrivServer {
                 put("windows", arr)
             }
         )
+    }
+
+    // ---- Physical Display Panel Power Control (LAN-Only Screen-Off, Zero Keyguard Lock) ----
+
+    private fun restorePhysicalScreenOnFailSafe(reason: String) {
+        if (!physicalScreenOffActive && synchronized(screenPowerLock) { poweredOffDisplayTokens.isEmpty() }) {
+            return
+        }
+        setPhysicalScreenOff(false, reason)
+    }
+
+    @SuppressLint("PrivateApi", "BlockedPrivateApi", "DiscouragedPrivateApi")
+    private fun setPhysicalScreenOff(turnOff: Boolean, reason: String): Boolean {
+        synchronized(screenPowerLock) {
+            val scClass = runCatching { Class.forName("android.view.SurfaceControl") }.getOrNull()
+                ?: return false
+            val setPowerMethod = runCatching {
+                scClass.getMethod(
+                    "setDisplayPowerMode",
+                    android.os.IBinder::class.java,
+                    Int::class.javaPrimitiveType
+                )
+            }.getOrNull() ?: return false
+
+            val tokens = LinkedHashSet<android.os.IBinder>()
+            if (!turnOff) {
+                tokens.addAll(poweredOffDisplayTokens)
+            }
+            tokens.addAll(resolvePhysicalDisplayTokens(scClass))
+            if (tokens.isEmpty()) {
+                logLine("setPhysicalScreenOff($turnOff) failed: no physical display token found (reason=$reason)")
+                if (!turnOff) {
+                    physicalScreenOffActive = false
+                    mainHandler.removeCallbacks(keepAwakeHeartbeatRunnable)
+                }
+                return false
+            }
+
+            val mode = if (turnOff) SC_POWER_MODE_OFF else SC_POWER_MODE_NORMAL
+            var anySucceeded = false
+            for (token in tokens) {
+                val ok = runCatching {
+                    setPowerMethod.invoke(null, token, mode)
+                    true
+                }.onFailure { err ->
+                    logLine("SurfaceControl.setDisplayPowerMode($mode) error: ${err.cause?.message ?: err.message}")
+                }.getOrDefault(false)
+                if (ok) {
+                    anySucceeded = true
+                    if (turnOff) {
+                        poweredOffDisplayTokens.add(token)
+                    } else {
+                        poweredOffDisplayTokens.remove(token)
+                    }
+                }
+            }
+
+            if (turnOff) {
+                if (anySucceeded) {
+                    physicalScreenOffActive = true
+                    pokePowerManagerUserActivity()
+                    mainHandler.removeCallbacks(keepAwakeHeartbeatRunnable)
+                    mainHandler.postDelayed(keepAwakeHeartbeatRunnable, 8_000L)
+                    logLine("Physical display panel powered OFF (tokens=${poweredOffDisplayTokens.size}, reason=$reason)")
+                }
+            } else {
+                physicalScreenOffActive = false
+                poweredOffDisplayTokens.clear()
+                mainHandler.removeCallbacks(keepAwakeHeartbeatRunnable)
+                if (anySucceeded) {
+                    pokePowerManagerUserActivity()
+                    logLine("Physical display panel restored ON (reason=$reason)")
+                }
+            }
+            return anySucceeded
+        }
+    }
+
+    @SuppressLint("PrivateApi", "BlockedPrivateApi", "DiscouragedPrivateApi")
+    private fun resolvePhysicalDisplayTokens(scClass: Class<*>): List<android.os.IBinder> {
+        val result = LinkedHashSet<android.os.IBinder>()
+
+        // 1. Android 10–13: SurfaceControl.getInternalDisplayToken()
+        runCatching {
+            val m = scClass.getMethod("getInternalDisplayToken")
+            (m.invoke(null) as? android.os.IBinder)?.let { result.add(it) }
+        }
+
+        // 2. Android 10–13: SurfaceControl.getPhysicalDisplayIds() + getPhysicalDisplayToken(long)
+        runCatching {
+            val idsMethod = scClass.getMethod("getPhysicalDisplayIds")
+            val tokMethod = scClass.getMethod("getPhysicalDisplayToken", Long::class.javaPrimitiveType)
+            val ids = idsMethod.invoke(null) as? LongArray
+            ids?.forEach { id ->
+                (tokMethod.invoke(null, id) as? android.os.IBinder)?.let { result.add(it) }
+            }
+        }
+
+        // 3. Android <= 9 fallback: SurfaceControl.getBuiltInDisplay(0)
+        if (result.isEmpty()) {
+            runCatching {
+                val m = scClass.getMethod("getBuiltInDisplay", Int::class.javaPrimitiveType)
+                (m.invoke(null, 0) as? android.os.IBinder)?.let { result.add(it) }
+            }
+        }
+
+        // 4. Android 14 / 15 / 16+: com.android.server.display.DisplayControl in /system/framework/services.jar
+        if (result.isEmpty()) {
+            val dcClass = getOrLoadDisplayControlClass()
+            if (dcClass != null) {
+                val ids = runCatching {
+                    dcClass.getMethod("getPhysicalDisplayIds").invoke(null) as? LongArray
+                }.recoverCatching {
+                    ensureAndroidServersNativeLoaded(dcClass)
+                    dcClass.getMethod("getPhysicalDisplayIds").invoke(null) as? LongArray
+                }.getOrNull()
+
+                if (ids != null && ids.isNotEmpty()) {
+                    val tokMethod = runCatching {
+                        dcClass.getMethod("getPhysicalDisplayToken", Long::class.javaPrimitiveType)
+                    }.getOrNull()
+                    if (tokMethod != null) {
+                        for (id in ids) {
+                            runCatching {
+                                (tokMethod.invoke(null, id) as? android.os.IBinder)?.let { result.add(it) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        return result.toList()
+    }
+
+    private fun getOrLoadDisplayControlClass(): Class<*>? {
+        cachedDisplayControlClass?.let { return it }
+        if (triedLoadingDisplayControl) return null
+        triedLoadingDisplayControl = true
+        val loaded = runCatching {
+            val cl = dalvik.system.PathClassLoader(
+                "/system/framework/services.jar",
+                "/system/lib64:/system/lib",
+                ClassLoader.getSystemClassLoader()
+            )
+            cl.loadClass("com.android.server.display.DisplayControl")
+        }.onFailure { err ->
+            logLine("DisplayControl load skipped: ${err.message}")
+        }.getOrNull()
+        cachedDisplayControlClass = loaded
+        return loaded
+    }
+
+    @SuppressLint("PrivateApi", "BlockedPrivateApi", "DiscouragedPrivateApi")
+    private fun ensureAndroidServersNativeLoaded(dcClass: Class<*>) {
+        val rt = Runtime.getRuntime()
+        val loadedViaClass = runCatching {
+            val m = Runtime::class.java.getDeclaredMethod(
+                "loadLibrary0",
+                Class::class.java,
+                String::class.java
+            )
+            m.isAccessible = true
+            m.invoke(rt, dcClass, "android_servers")
+            true
+        }.getOrDefault(false)
+
+        if (!loadedViaClass) {
+            runCatching {
+                val m = Runtime::class.java.getDeclaredMethod(
+                    "loadLibrary0",
+                    ClassLoader::class.java,
+                    String::class.java
+                )
+                m.isAccessible = true
+                m.invoke(rt, dcClass.classLoader, "android_servers")
+            }
+        }
+    }
+
+    private fun pokePowerManagerUserActivity() {
+        runCatching {
+            val pm = callerContext.getSystemService(Context.POWER_SERVICE) ?: return
+            val m = pm.javaClass.getMethod(
+                "userActivity",
+                Long::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType
+            )
+            // USER_ACTIVITY_EVENT_OTHER = 0, flags = 0 -> keeps PowerManager awake without waking panel power
+            m.invoke(pm, SystemClock.uptimeMillis(), 0, 0)
+        }
     }
 
     // ---- Cross-User App Discovery & Direct Display Launch (Dual-App WeChat Support) ----

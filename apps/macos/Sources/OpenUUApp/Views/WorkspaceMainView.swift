@@ -229,20 +229,23 @@ private struct WorkspaceBodyView: View {
                             .font(.system(size: 13.5, weight: isSelected ? .semibold : .regular))
                         Spacer()
                         if tab == .deviceList && !deviceBook.devices.isEmpty {
-                            let badgeText = state.connectedHostCount > 0
-                                ? "\(state.connectedHostCount)/\(deviceBook.devices.count)"
-                                : "\(deviceBook.devices.count)"
+                            let totalCount = deviceBook.devices.count
+                            let onlineCount = state.onlineDeviceCount
+                            let badgeText = onlineCount > 0
+                                ? "\(onlineCount)/\(totalCount)"
+                                : "\(totalCount)"
                             Text(badgeText)
                                 .font(.system(size: 10.5, weight: .semibold, design: .rounded))
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 1.5)
                                 .background(
-                                    state.connectedHostCount > 0
+                                    onlineCount > 0
                                         ? Color.green.opacity(0.22)
                                         : Color.secondary.opacity(0.16)
                                 )
-                                .foregroundStyle(state.connectedHostCount > 0 ? .green : .secondary)
+                                .foregroundStyle(onlineCount > 0 ? .green : .secondary)
                                 .clipShape(Capsule())
+                                .help(L10n.f("sidebar.devices_badge_tip", onlineCount, totalCount, state.connectedHostCount))
                         }
                     }
                     .padding(.horizontal, 12)

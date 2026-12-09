@@ -201,10 +201,27 @@ object L10n {
         "无线调试配对握手超时" to "core.exact.adb_pair_timeout",
         "无线调试连接端口或命令为空" to "core.exact.adb_port_empty",
         "无线调试 TLS 握手超时" to "core.exact.adb_tls_timeout",
-        "执行 ADB Shell 命令超时" to "core.exact.adb_cmd_timeout"
+        "执行 ADB Shell 命令超时" to "core.exact.adb_cmd_timeout",
+        "正在通过加密中继节点寻呼远端主机..." to "core.exact.paging_relay",
+        "正在穿透双端路由器 NAT 防火墙，协商最优低延迟路径..." to "core.exact.traversing_nat",
+        "直连打洞响应较慢，正在并行等待加密中继通道兜底握手（已用时 6s）..." to "core.exact.slow_direct_6s",
+        "跨网链路延迟较高，仍在持续重试握手中（已用时 11s）..." to "core.exact.high_latency_11s",
+        "仍在等待远端主机响应（16s / 22s 超时保护，请确认被控端在线）..." to "core.exact.waiting_host_16s",
+        "直连握手超时，正在切换跨网穿透重试..." to "core.exact.direct_timeout_retry",
+        "跨网握手超时：远端主机未响应身份认证" to "core.exact.wan_handshake_timeout",
+        "连接超时：对方设备离线或中继/UDP 不可达" to "core.exact.timeout_offline",
+        "握手超时：远端主机未响应身份认证" to "core.exact.handshake_timeout",
+        "未配置设备码寻址服务器地址 (coord_url)" to "core.exact.no_coord_url",
+        "未获取到有效的发布版本信息" to "core.exact.no_valid_release",
+        "未获取到有效的测试版发布信息" to "core.exact.no_valid_beta",
+        "已最小化" to "core.exact.win_minimized",
+        "全屏" to "core.exact.win_fullscreen",
+        "其他桌面" to "core.exact.win_other_space",
+        "虚拟屏" to "core.exact.win_virtual_display",
+        "外接屏" to "core.exact.win_external_display"
     )
 
-    private fun translateCoreExtra(raw: String, extra: Map<String, String>): String {
+    private fun translateCoreExtra(raw: String, extra: Map<String, String>): String? {
         fun trFrag(s: String): String = s
             .replace("设备代码不存在或访问密码错误", extra["core.frag.invalid_code_pin"] ?: "Invalid device code or access password")
             .replace("尝试次数过多，请稍后再试", extra["core.frag.rate_limited"] ?: "Too many attempts, please try again later")
@@ -217,11 +234,15 @@ object L10n {
             .replace("中继保底", extra["core.frag.relay"] ?: "Relay")
             .replace("加密中继", extra["core.frag.encrypted_relay"] ?: "Encrypted Relay")
 
-        fun fmt(key: String, arg: String): String =
-            (extra[key] ?: "%s").replace("%s", arg)
+        fun fmt(key: String, arg: String): String? =
+            extra[key]?.replace("%s", arg)
 
         coreExactKeyMap[raw]?.let { k -> extra[k]?.let { return it } }
-        if (raw.startsWith("error: ")) return fmt("core.tpl.error", translateCoreExtra(raw.removePrefix("error: "), extra))
+        if (raw.startsWith("error: ")) return fmt("core.tpl.error", translateCoreMessage(raw.removePrefix("error: ")))
+        if (raw.startsWith("跨网组件启动失败: ")) return fmt("core.tpl.wan_start_fail", raw.removePrefix("跨网组件启动失败: "))
+        if (raw.startsWith("寻址注册拒绝: ")) return fmt("core.tpl.coord_reg_rejected", translateCoreMessage(raw.removePrefix("寻址注册拒绝: ")))
+        if (raw.startsWith("中继在线（寻址服务暂不可达，可用连接串直连: ") && raw.endsWith("）")) return fmt("core.tpl.relay_online_coord_down", raw.removePrefix("中继在线（寻址服务暂不可达，可用连接串直连: ").removeSuffix("）"))
+        if (raw.startsWith("寻址服务连接失败: ")) return fmt("core.tpl.coord_conn_fail", raw.removePrefix("寻址服务连接失败: "))
         if (raw.startsWith("正在解析目标地址 ") && raw.endsWith("...")) return fmt("core.tpl.resolving_addr", raw.removePrefix("正在解析目标地址 ").removeSuffix("..."))
         if (raw.startsWith("正在解析历史直连地址 ") && raw.endsWith("...")) return fmt("core.tpl.resolving_cached", raw.removePrefix("正在解析历史直连地址 ").removeSuffix("..."))
         if (raw.startsWith("正在向 ") && raw.endsWith(" 发起 QUIC 加密握手与身份验证...")) return fmt("core.tpl.quic_handshake", raw.removePrefix("正在向 ").removeSuffix(" 发起 QUIC 加密握手与身份验证..."))
@@ -252,13 +273,37 @@ object L10n {
         if (raw.startsWith("初始化 ADB TLS 配置失败: ")) return fmt("core.tpl.adb_tls_init_fail", raw.removePrefix("初始化 ADB TLS 配置失败: "))
         if (raw.startsWith("RSA-2048 密钥生成失败: ")) return fmt("core.tpl.adb_rsa_fail", raw.removePrefix("RSA-2048 密钥生成失败: "))
         if (raw.startsWith("导出 PKCS#8 密钥失败: ")) return fmt("core.tpl.adb_pkcs8_fail", raw.removePrefix("导出 PKCS#8 密钥失败: "))
-        return trFrag(raw)
+        if (raw.startsWith("发现同局域网设备 ") && raw.endsWith("，正在建立局域网高速直连...")) return fmt("core.tpl.found_lan_device", raw.removePrefix("发现同局域网设备 ").removeSuffix("，正在建立局域网高速直连..."))
+        if (raw.startsWith("正在连接寻址服务验证设备码 ") && raw.endsWith("...")) return fmt("core.tpl.verifying_code", raw.removePrefix("正在连接寻址服务验证设备码 ").removeSuffix("..."))
+        if (raw.startsWith("正在通过已信任设备密钥获取 ") && raw.endsWith(" 最新在线地址...")) return fmt("core.tpl.trusted_key_lookup", raw.removePrefix("正在通过已信任设备密钥获取 ").removeSuffix(" 最新在线地址..."))
+        if (raw.startsWith("正在查询已信任设备 ") && raw.endsWith(" 的最新在线地址...")) return fmt("core.tpl.trusted_device_lookup", raw.removePrefix("正在查询已信任设备 ").removeSuffix(" 的最新在线地址..."))
+        if (raw.startsWith("检测到同网段内网地址 ") && raw.endsWith("，正在并发竞速内网直连与跨网穿透...")) return fmt("core.tpl.same_subnet_race", raw.removePrefix("检测到同网段内网地址 ").removeSuffix("，正在并发竞速内网直连与跨网穿透..."))
+        if (raw.startsWith("正在并发发起 IPv6 / UDP 打洞（") && raw.endsWith(" 个候选地址）与中继保底握手...")) return fmt("core.tpl.race_ipv6_udp", raw.removePrefix("正在并发发起 IPv6 / UDP 打洞（").removeSuffix(" 个候选地址）与中继保底握手..."))
+        if (raw.startsWith("正在并发发起 P2P 打洞（") && raw.endsWith(" 个候选地址）与加密中继握手...")) return fmt("core.tpl.race_p2p", raw.removePrefix("正在并发发起 P2P 打洞（").removeSuffix(" 个候选地址）与加密中继握手..."))
+        if (raw.startsWith("正在向 ") && raw.endsWith(" 个候选直连地址发起 UDP / IPv6 穿透...")) return fmt("core.tpl.direct_udp_ipv6", raw.removePrefix("正在向 ").removeSuffix(" 个候选直连地址发起 UDP / IPv6 穿透..."))
+        if (raw.startsWith("网络隧道已打通（") && raw.endsWith("），正在校验访问密码与设备身份...")) return fmt("core.tpl.tunnel_established", trFrag(raw.removePrefix("网络隧道已打通（").removeSuffix("），正在校验访问密码与设备身份...")))
+        if (raw.startsWith("connected to host: ")) return fmt("core.tpl.connected_to_host", trFrag(raw.removePrefix("connected to host: ")))
+        if (raw.startsWith("查询寻址服务失败: ")) return fmt("core.tpl.coord_query_fail", raw.removePrefix("查询寻址服务失败: "))
+        if (raw.startsWith("寻址服务返回 HTTP ")) return fmt("core.tpl.coord_http_err", raw.removePrefix("寻址服务返回 HTTP "))
+        if (raw.startsWith("解析寻址响应失败: ")) return fmt("core.tpl.coord_parse_fail", raw.removePrefix("解析寻址响应失败: "))
+        if (raw.startsWith("批量查询寻址服务失败: ")) return fmt("core.tpl.coord_batch_query_fail", raw.removePrefix("批量查询寻址服务失败: "))
+        if (raw.startsWith("解析批量寻址响应失败: ")) return fmt("core.tpl.coord_batch_parse_fail", raw.removePrefix("解析批量寻址响应失败: "))
+        if (raw.startsWith("请求更新接口失败: ")) return fmt("core.tpl.update_req_fail", raw.removePrefix("请求更新接口失败: "))
+        if (raw.startsWith("更新接口返回 HTTP ")) return fmt("core.tpl.update_http_err", raw.removePrefix("更新接口返回 HTTP "))
+        if (raw.startsWith("解析版本信息失败: ")) return fmt("core.tpl.update_parse_fail", raw.removePrefix("解析版本信息失败: "))
+        if (raw.startsWith("请求更新列表失败: ")) return fmt("core.tpl.update_list_req_fail", raw.removePrefix("请求更新列表失败: "))
+        if (raw.startsWith("解析版本列表失败: ")) return fmt("core.tpl.update_list_parse_fail", raw.removePrefix("解析版本列表失败: "))
+        if (raw.startsWith("HTTP 客户端初始化失败: ")) return fmt("core.tpl.http_client_init_fail", raw.removePrefix("HTTP 客户端初始化失败: "))
+        val replaced = trFrag(raw)
+        return if (replaced != raw) replaced else null
     }
 
     fun translateCoreMessage(raw: String): String {
         val lang = current
         if (lang == ResolvedLanguage.ZH_HANS || raw.isEmpty()) return raw
-        extraTable(lang)?.let { return translateCoreExtra(raw, it) }
+        extraTable(lang)?.let { table ->
+            translateCoreExtra(raw, table)?.let { return it }
+        }
 
         coreExactMap[raw]?.let { pair ->
             return if (lang == ResolvedLanguage.ZH_HANT) pair.zhHant else pair.en
@@ -266,7 +311,23 @@ object L10n {
 
         if (raw.startsWith("error: ")) {
             val inner = translateCoreMessage(raw.removePrefix("error: "))
-            return if (lang == ResolvedLanguage.EN) "Error: $inner" else "錯誤：$inner"
+            return if (lang == ResolvedLanguage.ZH_HANT) "錯誤：$inner" else "Error: $inner"
+        }
+        if (raw.startsWith("跨网组件启动失败: ")) {
+            val detail = raw.removePrefix("跨网组件启动失败: ")
+            return if (lang == ResolvedLanguage.ZH_HANT) "跨網元件啟動失敗: $detail" else "WAN component failed to start: $detail"
+        }
+        if (raw.startsWith("寻址注册拒绝: ")) {
+            val detail = translateCoreMessage(raw.removePrefix("寻址注册拒绝: "))
+            return if (lang == ResolvedLanguage.ZH_HANT) "尋址註冊拒絕: $detail" else "Signaling registration rejected: $detail"
+        }
+        if (raw.startsWith("中继在线（寻址服务暂不可达，可用连接串直连: ") && raw.endsWith("）")) {
+            val detail = raw.removePrefix("中继在线（寻址服务暂不可达，可用连接串直连: ").removeSuffix("）")
+            return if (lang == ResolvedLanguage.ZH_HANT) "中繼線上（尋址服務暫不可達，可用連線串直連: $detail）" else "Relay online (signaling unreachable; direct link available: $detail)"
+        }
+        if (raw.startsWith("寻址服务连接失败: ")) {
+            val detail = raw.removePrefix("寻址服务连接失败: ")
+            return if (lang == ResolvedLanguage.ZH_HANT) "尋址服務連線失敗: $detail" else "Failed to connect to signaling server: $detail"
         }
         if (raw.startsWith("正在解析目标地址 ") && raw.endsWith("...")) {
             val addr = raw.removePrefix("正在解析目标地址 ").removeSuffix("...")
@@ -421,6 +482,90 @@ object L10n {
             val rest = raw.removePrefix("导出 PKCS#8 密钥失败: ")
             return if (lang == ResolvedLanguage.ZH_HANT) "匯出 PKCS#8 金鑰失敗: $rest" else "Failed to export PKCS#8 key: $rest"
         }
+        if (raw.startsWith("发现同局域网设备 ") && raw.endsWith("，正在建立局域网高速直连...")) {
+            val inner = raw.removePrefix("发现同局域网设备 ").removeSuffix("，正在建立局域网高速直连...")
+            return if (lang == ResolvedLanguage.ZH_HANT) "發現同區域網路裝置 $inner，正在建立區域網路高速直連..." else "Found LAN device $inner, establishing high-speed LAN connection..."
+        }
+        if (raw.startsWith("正在连接寻址服务验证设备码 ") && raw.endsWith("...")) {
+            val code = raw.removePrefix("正在连接寻址服务验证设备码 ").removeSuffix("...")
+            return if (lang == ResolvedLanguage.ZH_HANT) "正在連線尋址服務驗證裝置碼 $code..." else "Verifying device code $code with signaling server..."
+        }
+        if (raw.startsWith("正在通过已信任设备密钥获取 ") && raw.endsWith(" 最新在线地址...")) {
+            val code = raw.removePrefix("正在通过已信任设备密钥获取 ").removeSuffix(" 最新在线地址...")
+            return if (lang == ResolvedLanguage.ZH_HANT) "正在透過已信任裝置金鑰取得 $code 最新線上位址..." else "Fetching latest online address for $code via trusted key..."
+        }
+        if (raw.startsWith("正在查询已信任设备 ") && raw.endsWith(" 的最新在线地址...")) {
+            val name = raw.removePrefix("正在查询已信任设备 ").removeSuffix(" 的最新在线地址...")
+            return if (lang == ResolvedLanguage.ZH_HANT) "正在查詢已信任裝置 $name 的最新線上位址..." else "Querying latest online address for trusted device $name..."
+        }
+        if (raw.startsWith("检测到同网段内网地址 ") && raw.endsWith("，正在并发竞速内网直连与跨网穿透...")) {
+            val addr = raw.removePrefix("检测到同网段内网地址 ").removeSuffix("，正在并发竞速内网直连与跨网穿透...")
+            return if (lang == ResolvedLanguage.ZH_HANT) "偵測到同網段內網位址 $addr，正在並行競速內網直連與跨網穿透..." else "Detected same-subnet address $addr, racing LAN direct & WAN traversal..."
+        }
+        if (raw.startsWith("正在并发发起 IPv6 / UDP 打洞（") && raw.endsWith(" 个候选地址）与中继保底握手...")) {
+            val cnt = raw.removePrefix("正在并发发起 IPv6 / UDP 打洞（").removeSuffix(" 个候选地址）与中继保底握手...")
+            return if (lang == ResolvedLanguage.ZH_HANT) "正在並行發起 IPv6 / UDP 打洞（$cnt 個候選位址）與中繼備援交握..." else "Racing IPv6 / UDP hole-punching ($cnt candidates) with relay fallback..."
+        }
+        if (raw.startsWith("正在并发发起 P2P 打洞（") && raw.endsWith(" 个候选地址）与加密中继握手...")) {
+            val cnt = raw.removePrefix("正在并发发起 P2P 打洞（").removeSuffix(" 个候选地址）与加密中继握手...")
+            return if (lang == ResolvedLanguage.ZH_HANT) "正在並行發起 P2P 打洞（$cnt 個候選位址）與加密中繼交握..." else "Racing P2P hole-punching ($cnt candidates) with encrypted relay..."
+        }
+        if (raw.startsWith("正在向 ") && raw.endsWith(" 个候选直连地址发起 UDP / IPv6 穿透...")) {
+            val cnt = raw.removePrefix("正在向 ").removeSuffix(" 个候选直连地址发起 UDP / IPv6 穿透...")
+            return if (lang == ResolvedLanguage.ZH_HANT) "正在向 $cnt 個候選直連位址發起 UDP / IPv6 穿透..." else "Starting UDP / IPv6 traversal across $cnt direct candidates..."
+        }
+        if (raw.startsWith("网络隧道已打通（") && raw.endsWith("），正在校验访问密码与设备身份...")) {
+            val mode = translateFragments(raw.removePrefix("网络隧道已打通（").removeSuffix("），正在校验访问密码与设备身份..."), lang)
+            return if (lang == ResolvedLanguage.ZH_HANT) "網路通道已打通（$mode），正在驗證存取密碼與裝置身分..." else "Tunnel established ($mode), verifying password & device identity..."
+        }
+        if (raw.startsWith("connected to host: ")) {
+            val rest = translateFragments(raw.removePrefix("connected to host: "), lang)
+            return if (lang == ResolvedLanguage.ZH_HANT) "已連線至主機: $rest" else "Connected to host: $rest"
+        }
+        if (raw.startsWith("查询寻址服务失败: ")) {
+            val detail = raw.removePrefix("查询寻址服务失败: ")
+            return if (lang == ResolvedLanguage.ZH_HANT) "查詢尋址服務失敗: $detail" else "Failed to query signaling server: $detail"
+        }
+        if (raw.startsWith("寻址服务返回 HTTP ")) {
+            val code = raw.removePrefix("寻址服务返回 HTTP ")
+            return if (lang == ResolvedLanguage.ZH_HANT) "尋址服務回傳 HTTP $code" else "Signaling server returned HTTP $code"
+        }
+        if (raw.startsWith("解析寻址响应失败: ")) {
+            val detail = raw.removePrefix("解析寻址响应失败: ")
+            return if (lang == ResolvedLanguage.ZH_HANT) "解析尋址回應失敗: $detail" else "Failed to parse signaling response: $detail"
+        }
+        if (raw.startsWith("批量查询寻址服务失败: ")) {
+            val detail = raw.removePrefix("批量查询寻址服务失败: ")
+            return if (lang == ResolvedLanguage.ZH_HANT) "批次查詢尋址服務失敗: $detail" else "Failed to batch-query signaling server: $detail"
+        }
+        if (raw.startsWith("解析批量寻址响应失败: ")) {
+            val detail = raw.removePrefix("解析批量寻址响应失败: ")
+            return if (lang == ResolvedLanguage.ZH_HANT) "解析批次尋址回應失敗: $detail" else "Failed to parse batch signaling response: $detail"
+        }
+        if (raw.startsWith("请求更新接口失败: ")) {
+            val detail = raw.removePrefix("请求更新接口失败: ")
+            return if (lang == ResolvedLanguage.ZH_HANT) "請求更新介面失敗: $detail" else "Update API request failed: $detail"
+        }
+        if (raw.startsWith("更新接口返回 HTTP ")) {
+            val code = raw.removePrefix("更新接口返回 HTTP ")
+            return if (lang == ResolvedLanguage.ZH_HANT) "更新介面回傳 HTTP $code" else "Update server returned HTTP $code"
+        }
+        if (raw.startsWith("解析版本信息失败: ")) {
+            val detail = raw.removePrefix("解析版本信息失败: ")
+            return if (lang == ResolvedLanguage.ZH_HANT) "解析版本資訊失敗: $detail" else "Failed to parse version info: $detail"
+        }
+        if (raw.startsWith("请求更新列表失败: ")) {
+            val detail = raw.removePrefix("请求更新列表失败: ")
+            return if (lang == ResolvedLanguage.ZH_HANT) "請求更新清單失敗: $detail" else "Failed to fetch release list: $detail"
+        }
+        if (raw.startsWith("解析版本列表失败: ")) {
+            val detail = raw.removePrefix("解析版本列表失败: ")
+            return if (lang == ResolvedLanguage.ZH_HANT) "解析版本清單失敗: $detail" else "Failed to parse release list: $detail"
+        }
+        if (raw.startsWith("HTTP 客户端初始化失败: ")) {
+            val detail = raw.removePrefix("HTTP 客户端初始化失败: ")
+            return if (lang == ResolvedLanguage.ZH_HANT) "HTTP 用戶端初始化失敗: $detail" else "Failed to initialize HTTP client: $detail"
+        }
 
         return translateFragments(raw, lang)
     }
@@ -481,7 +626,24 @@ object L10n {
         "无线调试配对握手超时" to CorePair("無線偵錯配對交握逾時", "Wireless Debugging pairing handshake timed out"),
         "无线调试连接端口或命令为空" to CorePair("無線偵錯連線連接埠或命令為空", "Wireless Debugging port or command is empty"),
         "无线调试 TLS 握手超时" to CorePair("無線偵錯 TLS 交握逾時", "Wireless Debugging TLS handshake timed out"),
-        "执行 ADB Shell 命令超时" to CorePair("執行 ADB Shell 命令逾時", "ADB Shell command timed out")
+        "执行 ADB Shell 命令超时" to CorePair("執行 ADB Shell 命令逾時", "ADB Shell command timed out"),
+        "正在通过加密中继节点寻呼远端主机..." to CorePair("正在透過加密中繼節點呼叫遠端主機...", "Reaching remote host via encrypted relay..."),
+        "正在穿透双端路由器 NAT 防火墙，协商最优低延迟路径..." to CorePair("正在穿透雙端路由器 NAT 防火牆，協商最佳低延遲路徑...", "Traversing NAT firewalls and negotiating lowest-latency path..."),
+        "直连打洞响应较慢，正在并行等待加密中继通道兜底握手（已用时 6s）..." to CorePair("直連打洞回應較慢，正在並行等待加密中繼通道備援交握（已耗時 6s）...", "Direct traversal is slow, waiting for encrypted relay fallback (6s)..."),
+        "跨网链路延迟较高，仍在持续重试握手中（已用时 11s）..." to CorePair("跨網鏈路延遲較高，仍在持續重試交握中（已耗時 11s）...", "High WAN latency, continuing handshake retries (11s)..."),
+        "仍在等待远端主机响应（16s / 22s 超时保护，请确认被控端在线）..." to CorePair("仍在等待遠端主機回應（16s / 22s 逾時保護，請確認被控端在線）...", "Still waiting for remote host response (16s / 22s timeout; ensure host is online)..."),
+        "直连握手超时，正在切换跨网穿透重试..." to CorePair("直連交握逾時，正在切換跨網穿透重試...", "Direct handshake timed out, switching to WAN traversal retry..."),
+        "跨网握手超时：远端主机未响应身份认证" to CorePair("跨網交握逾時：遠端主機未回應身分驗證", "WAN handshake timed out: remote host did not respond to auth"),
+        "连接超时：对方设备离线或中继/UDP 不可达" to CorePair("連線逾時：對方裝置離線或中繼/UDP 無法連線", "Connection timed out: remote device offline or relay/UDP unreachable"),
+        "握手超时：远端主机未响应身份认证" to CorePair("交握逾時：遠端主機未回應身分驗證", "Handshake timed out: remote host did not respond to auth"),
+        "未配置设备码寻址服务器地址 (coord_url)" to CorePair("未設定裝置碼尋址伺服器位址 (coord_url)", "Signaling server URL (coord_url) is not configured"),
+        "未获取到有效的发布版本信息" to CorePair("未取得有效的發佈版本資訊", "No valid release info received"),
+        "未获取到有效的测试版发布信息" to CorePair("未取得有效的測試版發佈資訊", "No valid beta release info received"),
+        "已最小化" to CorePair("已最小化", "Minimized"),
+        "全屏" to CorePair("全螢幕", "Fullscreen"),
+        "其他桌面" to CorePair("其他桌面", "Other Space"),
+        "虚拟屏" to CorePair("虛擬螢幕", "Virtual Display"),
+        "外接屏" to CorePair("外接螢幕", "External Display")
     )
 
     private data class Entry(val zhHans: String, val zhHant: String, val en: String)
@@ -1039,6 +1201,16 @@ object L10n {
         "snug.grace_0" to Entry("立即还原", "立即還原", "Immediate"),
         "snug.grace_15" to Entry("15 秒", "15 秒", "15s"),
         "snug.grace_60" to Entry("60 秒", "60 秒", "60s"),
-        "snug.excluded_apps" to Entry("保持原布局的应用 (%d)", "保持原佈局的應用 (%d)", "Excluded Apps (%d)")
+        "snug.excluded_apps" to Entry("保持原布局的应用 (%d)", "保持原佈局的應用 (%d)", "Excluded Apps (%d)"),
+        "common.on" to Entry("开启", "開啟", "On"),
+        "common.off" to Entry("关闭", "關閉", "Off"),
+        "host.lan_screen_off_title" to Entry("局域网被控允许熄屏", "區域網路被控允許熄屏", "Allow Screen-Off on LAN"),
+        "host.lan_screen_off_desc" to Entry("仅物理局域网直连生效 · 断连或按电源键恢复", "僅實體區域網路直連生效 · 斷連或按電源鍵恢復", "Physical LAN only · restores on disconnect or Power key"),
+        "host.turn_screen_off_now" to Entry("立即熄屏", "立即熄屏", "Screen Off"),
+        "host.wake_screen" to Entry("恢复亮屏", "恢復亮屏", "Wake Screen"),
+        "hsvc.log_screen_off_on" to Entry("已关闭手机物理屏幕面板（局域网省电：%s）", "已關閉手機實體螢幕面板（區域網路省電：%s）", "Turned off physical display panel (LAN power-save: %s)"),
+        "hsvc.log_screen_restored" to Entry("已恢复手机屏幕点亮（%s）", "已恢復手機螢幕點亮（%s）", "Restored physical display power (%s)"),
+        "hsvc.log_screen_off_denied_pref" to Entry("已拒绝熄屏请求：本机未开启「局域网被控允许熄屏」", "已拒絕熄屏請求：本機未開啟「區域網路被控允許熄屏」", "Rejected screen-off: disabled on host"),
+        "hsvc.log_screen_off_denied_lan" to Entry("已拒绝熄屏请求：当前非物理局域网直连", "已拒絕熄屏請求：目前非實體區域網路直連", "Rejected screen-off: non-physical-LAN session")
     )
 }

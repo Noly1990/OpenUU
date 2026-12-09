@@ -50,6 +50,20 @@ async function ensureSchema(db) {
         locked_until_ms INTEGER NOT NULL
       )
     `),
+    db.prepare(`
+      CREATE TABLE IF NOT EXISTS client_version_seen (
+        client_hash TEXT PRIMARY KEY,
+        platform TEXT NOT NULL,
+        version TEXT NOT NULL,
+        channel TEXT NOT NULL,
+        first_seen_ms INTEGER NOT NULL,
+        last_seen_ms INTEGER NOT NULL,
+        hits INTEGER NOT NULL DEFAULT 1
+      )
+    `),
+    db.prepare(`
+      CREATE INDEX IF NOT EXISTS idx_cvs_last_seen ON client_version_seen(last_seen_ms)
+    `),
   ]);
   // In-place migration for existing D1 deployments created before `pin_proof_hex`
   try {
@@ -724,7 +738,7 @@ async function handleDownloadProxy(request, subpath) {
   const ghUrl = `https://github.com/onekb/OpenUU/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(name)}`;
 
   const reqHeaders = new Headers({
-    "User-Agent": "OpenUU-Coord-Worker/0.10.1",
+    "User-Agent": "OpenUU-Coord-Worker/0.10.5",
   });
   for (const h of ["range", "if-none-match", "if-modified-since"]) {
     const val = request.headers.get(h);
@@ -1265,11 +1279,217 @@ async function handleCommunityFeed(request, reqUrl, env, ctx) {
   return resp;
 }
 
-async function handleLatestRelease(reqUrl, env) {
+const VERSION_STATS_RETENTION_MS = 60 * 24 * 3600 * 1000; // 60 days
+
+function parseClientVersionUA(ua) {
+  const s = String(ua || "").trim();
+  if (!s) return null;
+  let m = s.match(/^OpenUU-([A-Za-z0-9_-]{1,20})\/v?([0-9][0-9A-Za-z._-]{0,31})/);
+  if (m) {
+    const rawPlat = m[1].toLowerCase();
+    const platMap = {
+      macos: "macOS",
+      windows: "Windows",
+      android: "Android",
+      ios: "iOS",
+      linux: "Linux",
+      web: "Web",
+    };
+    const platform = platMap[rawPlat] || m[1];
+    return { platform, version: m[2] };
+  }
+  m = s.match(/^OpenUU\/v?([0-9][0-9A-Za-z._-]{0,31})/);
+  if (m) {
+    return { platform: "Core", version: m[1] };
+  }
+  return null;
+}
+
+async function recordClientVersionSeen(request, channel, env) {
+  if (!env?.DB) return;
+  const parsed = parseClientVersionUA(request?.headers?.get("User-Agent"));
+  if (!parsed) return;
+  try {
+    await ensureSchema(env.DB);
+    const ip =
+      request.headers.get("CF-Connecting-IP") ||
+      request.headers.get("X-Forwarded-For") ||
+      "unknown";
+    const data = new TextEncoder().encode(
+      `openuu-ver-v1|${ip}|${parsed.platform}|${parsed.version}`
+    );
+    const digest = await crypto.subtle.digest("SHA-256", data);
+    const clientHash = bytesToHex(new Uint8Array(digest)).slice(0, 32);
+    const now = Date.now();
+    await env.DB.prepare(
+      `INSERT INTO client_version_seen (client_hash, platform, version, channel, first_seen_ms, last_seen_ms, hits)
+       VALUES (?, ?, ?, ?, ?, ?, 1)
+       ON CONFLICT(client_hash) DO UPDATE SET
+         channel = excluded.channel,
+         last_seen_ms = excluded.last_seen_ms,
+         hits = hits + 1`
+    )
+      .bind(clientHash, parsed.platform, parsed.version, channel, now, now)
+      .run();
+
+    if (Math.random() < 0.01) {
+      await env.DB.prepare("DELETE FROM client_version_seen WHERE last_seen_ms < ?")
+        .bind(now - VERSION_STATS_RETENTION_MS)
+        .run();
+    }
+  } catch {
+    // Never let analytics interfere with release check responses
+  }
+}
+
+async function handleLatestReleaseStats(request, reqUrl, env) {
+  const expectedToken = String(env?.OPS_STATS_TOKEN || "").trim();
+  if (!expectedToken) {
+    return jsonResponse({ error: "stats_not_configured" }, 503);
+  }
+  const authHeader = String(request.headers.get("Authorization") || "");
+  const providedToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  if (!timingSafeEqualStr(expectedToken, providedToken)) {
+    return jsonResponse({ error: "unauthorized" }, 401);
+  }
+  if (!env?.DB) {
+    return jsonResponse({ error: "db_unavailable" }, 503);
+  }
+
+  try {
+    await ensureSchema(env.DB);
+    const now = Date.now();
+    const rawWindow = (reqUrl?.searchParams?.get("window") || "7d").trim().toLowerCase();
+    const windowMsMap = {
+      "24h": 24 * 3600 * 1000,
+      "7d": 7 * 24 * 3600 * 1000,
+      "30d": 30 * 24 * 3600 * 1000,
+      all: 0,
+    };
+    const windowKey = Object.prototype.hasOwnProperty.call(windowMsMap, rawWindow)
+      ? rawWindow
+      : "7d";
+    const cutoffMs = windowMsMap[windowKey] > 0 ? now - windowMsMap[windowKey] : 0;
+
+    const totalsRow = await env.DB.prepare(
+      `SELECT
+         COUNT(*) AS unique_all,
+         COALESCE(SUM(CASE WHEN last_seen_ms >= ? THEN 1 ELSE 0 END), 0) AS unique_24h,
+         COALESCE(SUM(CASE WHEN last_seen_ms >= ? THEN 1 ELSE 0 END), 0) AS unique_7d,
+         COALESCE(SUM(CASE WHEN last_seen_ms >= ? THEN 1 ELSE 0 END), 0) AS unique_30d,
+         COALESCE(SUM(hits), 0) AS hits_all,
+         MIN(first_seen_ms) AS since_ms,
+         MAX(last_seen_ms) AS latest_seen_ms
+       FROM client_version_seen`
+    )
+      .bind(now - 24 * 3600 * 1000, now - 7 * 24 * 3600 * 1000, now - 30 * 24 * 3600 * 1000)
+      .first();
+
+    const rowsRes = await env.DB.prepare(
+      `SELECT platform, version, channel,
+              COUNT(*) AS unique_count,
+              COALESCE(SUM(hits), 0) AS hits,
+              MAX(last_seen_ms) AS last_seen_ms
+       FROM client_version_seen
+       WHERE last_seen_ms >= ?
+       GROUP BY platform, version, channel`
+    )
+      .bind(cutoffMs)
+      .all();
+
+    const rows = Array.isArray(rowsRes?.results) ? rowsRes.results : [];
+    const byVersionMap = new Map();
+    const byPlatformMap = new Map();
+    const byChannel = { stable: 0, beta: 0 };
+    let windowUnique = 0;
+    let windowHits = 0;
+
+    const byPlatformVersion = rows.map((r) => {
+      const platform = String(r.platform || "Unknown");
+      const version = String(r.version || "unknown");
+      const channel = String(r.channel || "stable");
+      const unique = Number(r.unique_count || 0);
+      const hits = Number(r.hits || 0);
+      const lastSeen = Number(r.last_seen_ms || 0);
+
+      windowUnique += unique;
+      windowHits += hits;
+      if (channel === "beta") byChannel.beta += unique;
+      else byChannel.stable += unique;
+
+      let vEntry = byVersionMap.get(version);
+      if (!vEntry) {
+        vEntry = { version, unique: 0, hits: 0, platforms: {}, channels: { stable: 0, beta: 0 }, last_seen_ms: 0 };
+        byVersionMap.set(version, vEntry);
+      }
+      vEntry.unique += unique;
+      vEntry.hits += hits;
+      vEntry.platforms[platform] = (vEntry.platforms[platform] || 0) + unique;
+      if (channel === "beta") vEntry.channels.beta += unique;
+      else vEntry.channels.stable += unique;
+      if (lastSeen > vEntry.last_seen_ms) vEntry.last_seen_ms = lastSeen;
+
+      let pEntry = byPlatformMap.get(platform);
+      if (!pEntry) {
+        pEntry = { platform, unique: 0, hits: 0 };
+        byPlatformMap.set(platform, pEntry);
+      }
+      pEntry.unique += unique;
+      pEntry.hits += hits;
+
+      return { platform, version, channel, unique, hits, last_seen_ms: lastSeen };
+    });
+
+    const byVersion = Array.from(byVersionMap.values()).sort(
+      (a, b) => b.unique - a.unique || compareSemver(b.version, a.version)
+    );
+    const byPlatform = Array.from(byPlatformMap.values()).sort((a, b) => b.unique - a.unique);
+    byPlatformVersion.sort(
+      (a, b) => b.unique - a.unique || compareSemver(b.version, a.version)
+    );
+
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        window: windowKey,
+        generated_at_ms: now,
+        totals: {
+          window_unique: windowUnique,
+          window_hits: windowHits,
+          unique_24h: Number(totalsRow?.unique_24h || 0),
+          unique_7d: Number(totalsRow?.unique_7d || 0),
+          unique_30d: Number(totalsRow?.unique_30d || 0),
+          unique_all: Number(totalsRow?.unique_all || 0),
+          hits_all: Number(totalsRow?.hits_all || 0),
+          since_ms: totalsRow?.since_ms ? Number(totalsRow.since_ms) : null,
+          latest_seen_ms: totalsRow?.latest_seen_ms ? Number(totalsRow.latest_seen_ms) : null,
+        },
+        by_channel: byChannel,
+        by_platform: byPlatform,
+        by_version: byVersion,
+        by_platform_version: byPlatformVersion.slice(0, 60),
+      }),
+      {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "no-store",
+        },
+      }
+    );
+  } catch (e) {
+    return jsonResponse({ error: String(e?.message || e) }, 500);
+  }
+}
+
+async function handleLatestRelease(request, reqUrl, env, ctx) {
   try {
     const forceRefresh = reqUrl?.searchParams?.get("refresh") === "1";
     const rawChannel = (reqUrl?.searchParams?.get("channel") || "stable").trim().toLowerCase();
     const channel = rawChannel === "beta" || rawChannel === "prerelease" ? "beta" : "stable";
+    if (ctx && typeof ctx.waitUntil === "function") {
+      ctx.waitUntil(recordClientVersionSeen(request, channel, env));
+    }
     const bucket = forceRefresh ? Date.now() : Math.floor(Date.now() / 60000);
     const ghUrl =
       channel === "beta"
@@ -1278,7 +1498,7 @@ async function handleLatestRelease(reqUrl, env) {
     const upstream = await fetch(ghUrl, {
       headers: {
         Accept: "application/vnd.github+json",
-        "User-Agent": "OpenUU-Coord-Worker/0.10.1",
+        "User-Agent": "OpenUU-Coord-Worker/0.10.5",
       },
       cf: {
         cacheEverything: !forceRefresh,
@@ -1401,7 +1621,11 @@ export default {
     }
 
     if (request.method === "GET" && path === "/v1/latest-release") {
-      return handleLatestRelease(url, env);
+      return handleLatestRelease(request, url, env, ctx);
+    }
+
+    if (request.method === "GET" && path === "/v1/latest-release-stats") {
+      return handleLatestReleaseStats(request, url, env);
     }
 
     if ((request.method === "GET" || request.method === "HEAD") && path.startsWith("/v1/download/")) {

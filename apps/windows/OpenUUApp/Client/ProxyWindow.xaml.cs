@@ -52,6 +52,7 @@ public partial class ProxyWindow : Window
     private TextBlock? _detachedTitleText;
     private WpfButton? _detachedDockBtn;
     private WpfButton? _detachedQualityBtn;
+    private WpfButton? _detachedHostScreenBtn;
     private WpfButton? _detachedMuteBtn;
     private WpfButton? _detachedCloseStreamBtn;
     private bool _isDraggingFromDetachedBar;
@@ -63,6 +64,7 @@ public partial class ProxyWindow : Window
     private bool _isAudioMuted;
     private uint _qualityMode;
     private string _remoteHostOs = "";
+    private HostScreenPowerSnapshot _hostScreenPower = new();
     private string? _lastBadgeText;
     private long _lastResizeSentMs;
     private long _lastUserResizeMs;
@@ -90,6 +92,7 @@ public partial class ProxyWindow : Window
     public Action? OnBeforePasteShortcut { get; set; }
     public Action? OnToggleAudioMute { get; set; }
     public Action<uint>? OnSelectQualityMode { get; set; }
+    public Action<bool>? OnRequestHostScreenOff { get; set; }
 
     public ProxyWindow(
         OpenUUBridge bridge,
@@ -1071,6 +1074,7 @@ public partial class ProxyWindow : Window
             barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            barGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             _detachedCloseRemoteBtn = new WpfButton
             {
@@ -1142,6 +1146,18 @@ public partial class ProxyWindow : Window
             Grid.SetColumn(_detachedQualityBtn, 3);
             barGrid.Children.Add(_detachedQualityBtn);
 
+            _detachedHostScreenBtn = new WpfButton
+            {
+                Padding = new Thickness(7, 3, 7, 3),
+                Margin = new Thickness(0, 0, 4, 0),
+                FontSize = 11,
+                Visibility = Visibility.Collapsed,
+                Style = (Style)FindResource("DarkCapsuleButtonStyle")
+            };
+            _detachedHostScreenBtn.Click += HostScreenBtn_Click;
+            Grid.SetColumn(_detachedHostScreenBtn, 4);
+            barGrid.Children.Add(_detachedHostScreenBtn);
+
             _detachedMuteBtn = new WpfButton
             {
                 Padding = new Thickness(7, 3, 7, 3),
@@ -1150,7 +1166,7 @@ public partial class ProxyWindow : Window
                 Style = (Style)FindResource("DarkCapsuleButtonStyle")
             };
             _detachedMuteBtn.Click += MuteAudioBtn_Click;
-            Grid.SetColumn(_detachedMuteBtn, 4);
+            Grid.SetColumn(_detachedMuteBtn, 5);
             barGrid.Children.Add(_detachedMuteBtn);
 
             _detachedCloseStreamBtn = new WpfButton
@@ -1161,7 +1177,7 @@ public partial class ProxyWindow : Window
                 Style = (Style)FindResource("DarkCapsuleButtonStyle")
             };
             _detachedCloseStreamBtn.Click += CloseStreamBtn_Click;
-            Grid.SetColumn(_detachedCloseStreamBtn, 5);
+            Grid.SetColumn(_detachedCloseStreamBtn, 6);
             barGrid.Children.Add(_detachedCloseStreamBtn);
 
             var pillBorder = new Border
@@ -1241,6 +1257,8 @@ public partial class ProxyWindow : Window
                 : new SolidColorBrush(System.Windows.Media.Color.FromRgb(226, 232, 240));
             _detachedQualityBtn.ToolTip = L10n.F("proxy.quality_btn_tip", qLabel, QualityModeDetailLabel(_qualityMode));
         }
+        if (_detachedHostScreenBtn != null)
+            ApplyHostScreenButtonStyle(_detachedHostScreenBtn);
         if (_detachedMuteBtn != null)
         {
             _detachedMuteBtn.Content = _isAudioMuted ? "🔇" : "🔊";
@@ -1305,6 +1323,7 @@ public partial class ProxyWindow : Window
         _detachedTitleText = null;
         _detachedDockBtn = null;
         _detachedQualityBtn = null;
+        _detachedHostScreenBtn = null;
         _detachedMuteBtn = null;
         _detachedCloseStreamBtn = null;
     }
@@ -1429,7 +1448,79 @@ public partial class ProxyWindow : Window
         bool isDesktop = _currentWindowId == MultiWindowCaptureManager.FullDesktopWindowId;
         bool showWinKeys = isDesktop && string.Equals(_remoteHostOs, "windows", StringComparison.OrdinalIgnoreCase);
         WinKeysBtn.Visibility = showWinKeys ? Visibility.Visible : Visibility.Collapsed;
+        ApplyHostScreenButtonStyle(HostScreenBtn);
         SyncDetachedBarContent();
+    }
+
+    public void SetHostScreenPower(HostScreenPowerSnapshot state)
+    {
+        _hostScreenPower = state;
+        ApplyHostScreenButtonStyle(HostScreenBtn);
+        SyncDetachedBarContent();
+    }
+
+    private void ApplyHostScreenButtonStyle(WpfButton btn)
+    {
+        bool show = string.Equals(_remoteHostOs, "android", StringComparison.OrdinalIgnoreCase) && _hostScreenPower.Supported;
+        btn.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (!show) return;
+
+        if (_hostScreenPower.ScreenOffActive)
+        {
+            btn.Content = "🌙";
+            btn.Opacity = 1.0;
+            btn.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(251, 146, 60));
+            btn.ToolTip = L10n.T("proxy.phone_screen_wake_tip");
+        }
+        else if (!_hostScreenPower.PhysicalLan)
+        {
+            btn.Content = "📱";
+            btn.Opacity = 0.45;
+            btn.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184));
+            btn.ToolTip = L10n.T("proxy.phone_screen_off_lan_only_tip");
+        }
+        else if (!_hostScreenPower.AllowedByHost)
+        {
+            btn.Content = "📱";
+            btn.Opacity = 0.45;
+            btn.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(148, 163, 184));
+            btn.ToolTip = L10n.T("proxy.phone_screen_off_disabled_host_tip");
+        }
+        else
+        {
+            btn.Content = "📱";
+            btn.Opacity = 1.0;
+            btn.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(203, 213, 225));
+            btn.ToolTip = L10n.T("proxy.phone_screen_off_tip");
+        }
+    }
+
+    private void HostScreenBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_hostScreenPower.ScreenOffActive)
+        {
+            OnRequestHostScreenOff?.Invoke(false);
+            return;
+        }
+        if (!_hostScreenPower.PhysicalLan || !_hostScreenPower.AllowedByHost)
+        {
+            if (sender is UIElement anchor)
+            {
+                string reason = !_hostScreenPower.PhysicalLan
+                    ? L10n.T("proxy.phone_screen_off_lan_only_tip")
+                    : L10n.T("proxy.phone_screen_off_disabled_host_tip");
+                var menu = new WpfContextMenu
+                {
+                    PlacementTarget = anchor,
+                    Placement = WpfPlacementMode.Bottom,
+                    StaysOpen = false
+                };
+                menu.Items.Add(new WpfMenuItem { Header = reason, IsEnabled = false });
+                menu.IsOpen = true;
+            }
+            return;
+        }
+        OnRequestHostScreenOff?.Invoke(true);
     }
 
     private void WinKeysBtn_Click(object sender, RoutedEventArgs e)

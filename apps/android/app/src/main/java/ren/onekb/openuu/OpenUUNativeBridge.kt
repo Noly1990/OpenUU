@@ -118,6 +118,22 @@ object OpenUUNativeBridge {
     ): Int
 
     @JvmStatic
+    external fun nativeSendHostScreenPowerReq(
+        handle: Long,
+        screenOff: Boolean
+    ): Int
+
+    @JvmStatic
+    external fun nativeSendHostScreenPowerState(
+        handle: Long,
+        supported: Boolean,
+        allowedByHost: Boolean,
+        physicalLan: Boolean,
+        screenOffActive: Boolean,
+        statusHint: String
+    ): Int
+
+    @JvmStatic
     external fun nativeStartRemoteSession(handle: Long, bundleId: String, windowId: Int): Int
 
     @JvmStatic

@@ -283,6 +283,12 @@ struct ControlEventMessage: Codable, Sendable {
     let rtt_ms: UInt32?
     let remote_addr: String?
     let peer_os: String?
+    let physical_lan: Bool?
+    let screen_off: Bool?
+    let supported: Bool?
+    let allowed_by_host: Bool?
+    let screen_off_active: Bool?
+    let status_hint: String?
     let include_installed: Bool?
     let enabled: Bool?
     let canvas_width_pt: Float?
@@ -749,6 +755,29 @@ final class OpenUUBridge: @unchecked Sendable {
 
     func stopRemoteSession(windowID: UInt32) {
         _ = openuu_stop_remote_session(runtime, windowID)
+    }
+
+    func sendHostScreenPowerRequest(screenOff: Bool) {
+        _ = openuu_send_host_screen_power_req(runtime, screenOff)
+    }
+
+    func sendHostScreenPowerState(
+        supported: Bool,
+        allowedByHost: Bool,
+        physicalLan: Bool,
+        screenOffActive: Bool,
+        statusHint: String = ""
+    ) {
+        statusHint.withCString { ptr in
+            _ = openuu_send_host_screen_power_state(
+                runtime,
+                supported,
+                allowedByHost,
+                physicalLan,
+                screenOffActive,
+                ptr
+            )
+        }
     }
 
     static func cancelIncomingBlob(blobID: String) {

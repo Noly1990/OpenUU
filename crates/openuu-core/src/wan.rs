@@ -62,6 +62,8 @@ pub struct LinkTelemetry {
     pub mode: LinkMode,
     pub rtt_ms: u32,
     pub remote_addr: String,
+    #[serde(default)]
+    pub physical_lan: bool,
 }
 
 /// Shareable / Coordinator-stored connection ticket bundling EndpointId, Relay URLs (HK + fallback),
@@ -344,6 +346,214 @@ pub fn shares_ipv4_lan_subnet(a: Ipv4Addr, b: Ipv4Addr) -> bool {
     let oa = a.octets();
     let ob = b.octets();
     oa[0] == ob[0] && oa[1] == ob[1] && oa[2] == ob[2]
+}
+
+/// Returns `true` if the OS network adapter name corresponds to a VPN, TUN/TAP tunnel,
+/// virtual overlay network (Tailscale / ZeroTier / WireGuard / Hamachi / Radmin / Nebula / NetBird),
+/// or container/VM bridge rather than a local physical Ethernet / Wi-Fi / USB-tether / Hotspot NIC.
+pub fn is_virtual_or_vpn_iface_name(raw_name: &str) -> bool {
+    let name = raw_name.trim().to_ascii_lowercase();
+    if name.is_empty() {
+        return false;
+    }
+    name.starts_with("utun")
+        || name.starts_with("tun")
+        || name.starts_with("tap")
+        || name.starts_with("wintun")
+        || name.starts_with("wg")
+        || name.contains("wireguard")
+        || name.contains("tailscale")
+        || name == "ts0"
+        || name.starts_with("zt")
+        || name.contains("zerotier")
+        || name.contains("hamachi")
+        || name.contains("radmin")
+        || name.contains("nebula")
+        || name.contains("netbird")
+        || name.starts_with("wt")
+        || name.starts_with("ppp")
+        || name.starts_with("pptp")
+        || name.starts_with("l2tp")
+        || name.starts_with("ipsec")
+        || name.starts_with("gif")
+        || name.starts_with("stf")
+        || name.contains("clash")
+        || name.contains("mihomo")
+        || name.contains("sing-box")
+        || name.contains("singtun")
+        || name.contains("surge")
+        || name.starts_with("veth")
+        || name.starts_with("docker")
+        || name.starts_with("podman")
+        || name.starts_with("virbr")
+        || name.starts_with("vmnet")
+        || name.starts_with("vboxnet")
+}
+
+/// Strictly verifies on the Host side whether `peer_ip` belongs to an active direct **physical LAN**
+/// subnet on a non-virtual local NIC (excluding WAN relays, public P2P, Tailscale CGNAT `100.64/10`,
+/// Clash/Sing-box Fake-IP `198.18/15`, and virtual overlay VPN adapters such as `utun`/`tun`/`wg`/`zt`).
+pub fn is_verified_physical_lan_peer(peer_ip: IpAddr) -> bool {
+    let normalized = match peer_ip {
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                IpAddr::V4(v4)
+            } else {
+                IpAddr::V6(v6)
+            }
+        }
+        other => other,
+    };
+
+    if normalized.is_loopback() {
+        return true;
+    }
+
+    match normalized {
+        IpAddr::V4(peer_v4) => {
+            // Only RFC 1918 private or IPv4 link-local (169.254/16) may qualify; rejects public IPs,
+            // Tailscale CGNAT (100.64.0.0/10), and Clash/Mihomo Fake-IP (198.18.0.0/15).
+            if (!peer_v4.is_private() && !peer_v4.is_link_local())
+                || is_unusable_direct_ip(IpAddr::V4(peer_v4))
+            {
+                if !peer_v4.is_link_local() {
+                    return false;
+                }
+            }
+
+            let routed_local_v4 = std::net::UdpSocket::bind("0.0.0.0:0")
+                .ok()
+                .and_then(|sock| {
+                    sock.connect(SocketAddr::V4(SocketAddrV4::new(peer_v4, 9)))
+                        .ok()?;
+                    match sock.local_addr().ok()? {
+                        SocketAddr::V4(sa) => Some(*sa.ip()),
+                        SocketAddr::V6(_) => None,
+                    }
+                });
+
+            if let Ok(ifaces) = if_addrs::get_if_addrs() {
+                let v4_ifaces: Vec<_> = ifaces
+                    .into_iter()
+                    .filter(|i| !i.is_loopback())
+                    .filter_map(|i| match i.addr {
+                        if_addrs::IfAddr::V4(v4_addr) => Some((i.name, v4_addr)),
+                        _ => None,
+                    })
+                    .collect();
+
+                if !v4_ifaces.is_empty() {
+                    let peer_bits = u32::from(peer_v4);
+                    let mut matched_physical = false;
+                    let mut routed_via_virtual = false;
+
+                    for (name, v4_addr) in &v4_ifaces {
+                        let mask_bits = u32::from(v4_addr.netmask);
+                        if mask_bits.leading_ones() < 8 {
+                            continue;
+                        }
+                        let local_bits = u32::from(v4_addr.ip);
+                        let same_subnet = (peer_bits & mask_bits) == (local_bits & mask_bits);
+                        let matches_route = routed_local_v4.map_or(true, |r| r == v4_addr.ip);
+
+                        if is_virtual_or_vpn_iface_name(name) {
+                            if routed_local_v4 == Some(v4_addr.ip) && same_subnet {
+                                routed_via_virtual = true;
+                            }
+                        } else if same_subnet && matches_route {
+                            matched_physical = true;
+                        }
+                    }
+
+                    return matched_physical && !routed_via_virtual;
+                }
+            }
+
+            // Fallback when OS interface enumeration is restricted (e.g. Android 11+ SELinux netlink):
+            // require kernel UDP route source IP to be private RFC 1918 on the exact same /24 subnet.
+            match routed_local_v4 {
+                Some(local_v4) => {
+                    !is_unusable_direct_ip(IpAddr::V4(local_v4))
+                        && shares_ipv4_lan_subnet(local_v4, peer_v4)
+                }
+                None => false,
+            }
+        }
+        IpAddr::V6(peer_v6) => {
+            let seg = peer_v6.segments();
+            // Reject Tailscale ULA (fd7a:115c:a1e0::/48) and Clash Fake-IPv6 (fdfe:dcba:9876::/48)
+            let is_tailscale_ula = seg[0] == 0xfd7a && seg[1] == 0x115c && seg[2] == 0xa1e0;
+            let is_clash_ula = seg[0] == 0xfdfe && seg[1] == 0xdcba && seg[2] == 0x9876;
+            if is_tailscale_ula || is_clash_ula {
+                return false;
+            }
+            let is_link_local = peer_v6.is_unicast_link_local();
+            let is_ula = (seg[0] & 0xfe00) == 0xfc00;
+            if !is_link_local && !is_ula {
+                // Global unicast IPv6 (`2000::/3`) can traverse the public internet (WAN Direct), so reject.
+                return false;
+            }
+
+            let routed_local_v6 = std::net::UdpSocket::bind("[::]:0")
+                .ok()
+                .and_then(|sock| {
+                    sock.connect(SocketAddr::V6(SocketAddrV6::new(peer_v6, 9, 0, 0)))
+                        .ok()?;
+                    match sock.local_addr().ok()? {
+                        SocketAddr::V6(sa) => Some(*sa.ip()),
+                        SocketAddr::V4(_) => None,
+                    }
+                });
+
+            if let Ok(ifaces) = if_addrs::get_if_addrs() {
+                let v6_ifaces: Vec<_> = ifaces
+                    .into_iter()
+                    .filter(|i| !i.is_loopback())
+                    .filter_map(|i| match i.addr {
+                        if_addrs::IfAddr::V6(v6_addr) => Some((i.name, v6_addr)),
+                        _ => None,
+                    })
+                    .collect();
+
+                if !v6_ifaces.is_empty() {
+                    let peer_bits = u128::from(peer_v6);
+                    let mut matched_physical = false;
+                    let mut routed_via_virtual = false;
+
+                    for (name, v6_addr) in &v6_ifaces {
+                        let mask_bits = u128::from(v6_addr.netmask);
+                        if mask_bits.leading_ones() < 10 {
+                            continue;
+                        }
+                        let local_bits = u128::from(v6_addr.ip);
+                        let same_prefix = if is_link_local {
+                            v6_addr.ip.is_unicast_link_local()
+                        } else {
+                            mask_bits.leading_ones() >= 48
+                                && (peer_bits & mask_bits) == (local_bits & mask_bits)
+                        };
+                        let matches_route = routed_local_v6.map_or(true, |r| r == v6_addr.ip);
+
+                        if is_virtual_or_vpn_iface_name(name) {
+                            if routed_local_v6 == Some(v6_addr.ip) && same_prefix {
+                                routed_via_virtual = true;
+                            }
+                        } else if same_prefix && matches_route {
+                            matched_physical = true;
+                        }
+                    }
+
+                    return matched_physical && !routed_via_virtual;
+                }
+            }
+
+            // Android netlink-restricted fallback: allow strictly non-routable L2 `fe80::/10` link-local
+            is_link_local
+                && routed_local_v6
+                    .map(|l| l.is_unicast_link_local())
+                    .unwrap_or(false)
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -1028,7 +1238,7 @@ pub async fn bind_iroh_endpoint_with_port(
 ) -> Result<(Endpoint, StunProbeOutcome)> {
     init_crypto();
 
-    let idle_timeout = Duration::from_secs(20)
+    let idle_timeout = Duration::from_secs(12)
         .try_into()
         .map_err(|e| OpenUUError::Wan(format!("idle timeout invalid: {e}")))?;
 
@@ -1036,7 +1246,7 @@ pub async fn bind_iroh_endpoint_with_port(
         .initial_mtu(1200)
         .min_mtu(1200)
         .initial_rtt(Duration::from_millis(40))
-        .keep_alive_interval(Duration::from_secs(4))
+        .keep_alive_interval(Duration::from_secs(3))
         .max_idle_timeout(Some(idle_timeout))
         // Keep WAN/Relay QUIC send/receive windows tightly bounded (192 KB send / 384 KB stream)
         // so congested 5G/TCP relays (e.g. 1.5 Mbps iroh-relay limit) cannot accumulate multi-second
@@ -1172,6 +1382,7 @@ pub fn inspect_iroh_connection(conn: &iroh::endpoint::Connection) -> LinkTelemet
                 mode: LinkMode::WanRelay,
                 rtt_ms,
                 remote_addr: addr_str,
+                physical_lan: false,
             };
         }
         if let TransportAddr::Ip(sa) = p.remote_addr() {
@@ -1180,16 +1391,19 @@ pub fn inspect_iroh_connection(conn: &iroh::endpoint::Connection) -> LinkTelemet
             } else {
                 LinkMode::WanDirect
             };
+            let physical_lan = mode == LinkMode::Lan && is_verified_physical_lan_peer(sa.ip());
             return LinkTelemetry {
                 mode,
                 rtt_ms,
                 remote_addr: sa.to_string(),
+                physical_lan,
             };
         }
         return LinkTelemetry {
             mode: LinkMode::WanDirect,
             rtt_ms,
             remote_addr: addr_str,
+            physical_lan: false,
         };
     }
 
@@ -1197,6 +1411,7 @@ pub fn inspect_iroh_connection(conn: &iroh::endpoint::Connection) -> LinkTelemet
         mode: LinkMode::WanRelay,
         rtt_ms: 0,
         remote_addr: conn.remote_id().to_string(),
+        physical_lan: false,
     }
 }
 
@@ -1887,5 +2102,59 @@ mod tests {
         assert!(v6_only.has_global_ipv6);
         assert!(!v6_only.has_public_ipv4);
         assert_eq!(v6_only.nat_type_hint, "udp_blocked");
+    }
+
+    #[test]
+    fn physical_lan_verifier_rejects_vpn_cgnat_fakeip_and_wan() {
+        // Virtual / VPN adapter detection
+        for virt in [
+            "utun4",
+            "tun0",
+            "tap0",
+            "wintun",
+            "wg0",
+            "WireGuard Tunnel",
+            "Tailscale",
+            "zt789abc",
+            "ZeroTier One",
+            "Clash",
+            "Mihomo-TUN",
+            "docker0",
+            "veth12a",
+            "vmnet8",
+        ] {
+            assert!(
+                is_virtual_or_vpn_iface_name(virt),
+                "expected virtual/VPN adapter: {virt}"
+            );
+        }
+        for phys in ["en0", "en1", "wlan0", "eth0", "rndis0", "ap0", "Ethernet", "Wi-Fi"] {
+            assert!(
+                !is_virtual_or_vpn_iface_name(phys),
+                "expected physical adapter: {phys}"
+            );
+        }
+
+        // Loopback is always local machine
+        assert!(is_verified_physical_lan_peer("127.0.0.1".parse().unwrap()));
+        assert!(is_verified_physical_lan_peer("::1".parse().unwrap()));
+
+        // Reject public IPv4, public Global Unicast IPv6, Tailscale CGNAT/ULA, Clash Fake-IP/IPv6
+        for non_lan in [
+            "8.8.8.8",
+            "113.108.55.66",
+            "100.64.1.25",
+            "100.100.100.100",
+            "198.18.0.2",
+            "198.19.12.34",
+            "240e:390:1234::88",
+            "fd7a:115c:a1e0::1234",
+            "fdfe:dcba:9876::1",
+        ] {
+            assert!(
+                !is_verified_physical_lan_peer(non_lan.parse().unwrap()),
+                "must reject non-physical-LAN IP: {non_lan}"
+            );
+        }
     }
 }

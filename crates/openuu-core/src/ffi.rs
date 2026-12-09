@@ -736,6 +736,7 @@ enum ControlEventJson {
         rtt_ms: u32,
         remote_addr: String,
         peer_os: String,
+        physical_lan: bool,
     },
     MobileViewport {
         enabled: bool,
@@ -759,6 +760,16 @@ enum ControlEventJson {
         bundle_id: String,
         pid: u32,
         window_id: u32,
+    },
+    HostScreenPowerReq {
+        screen_off: bool,
+    },
+    HostScreenPowerState {
+        supported: bool,
+        allowed_by_host: bool,
+        physical_lan: bool,
+        screen_off_active: bool,
+        status_hint: String,
     },
     Other {
         debug: String,
@@ -956,6 +967,20 @@ fn envelope_to_json(env: &pb::ControlEnvelope) -> String {
             pid: aa.pid,
             window_id: aa.window_id,
         },
+        Some(pb::control_envelope::Payload::HostScreenPowerReq(req)) => {
+            ControlEventJson::HostScreenPowerReq {
+                screen_off: req.screen_off,
+            }
+        }
+        Some(pb::control_envelope::Payload::HostScreenPowerState(st)) => {
+            ControlEventJson::HostScreenPowerState {
+                supported: st.supported,
+                allowed_by_host: st.allowed_by_host,
+                physical_lan: st.physical_lan,
+                screen_off_active: st.screen_off_active,
+                status_hint: st.status_hint.clone(),
+            }
+        }
         other => ControlEventJson::Other {
             debug: format!("{other:?}"),
         },
@@ -1018,6 +1043,7 @@ fn attach_session_callbacks(
             rtt_ms: initial_link.rtt_ms,
             remote_addr: initial_link.remote_addr.clone(),
             peer_os: peer_os_str.clone(),
+            physical_lan: initial_link.physical_lan,
         },
     );
 
@@ -1101,6 +1127,7 @@ fn attach_session_callbacks(
     tokio::spawn(async move {
         let mut last_mode = initial_link.mode;
         let mut last_rtt = initial_link.rtt_ms;
+        let mut last_physical_lan = initial_link.physical_lan;
         loop {
             tokio::time::sleep(Duration::from_secs(2)).await;
             if !session_alive.load(Ordering::Relaxed) {
@@ -1116,9 +1143,10 @@ fn attach_session_callbacks(
             }
             let cur = session.link_telemetry();
             let rtt_diff = cur.rtt_ms.abs_diff(last_rtt);
-            if cur.mode != last_mode || rtt_diff >= 8 {
+            if cur.mode != last_mode || cur.physical_lan != last_physical_lan || rtt_diff >= 8 {
                 last_mode = cur.mode;
                 last_rtt = cur.rtt_ms;
+                last_physical_lan = cur.physical_lan;
                 emit_control_json(
                     on_control,
                     ctx,
@@ -1127,6 +1155,7 @@ fn attach_session_callbacks(
                         rtt_ms: cur.rtt_ms,
                         remote_addr: cur.remote_addr,
                         peer_os: peer_os_str.clone(),
+                        physical_lan: cur.physical_lan,
                     },
                 );
             }
@@ -4677,6 +4706,54 @@ pub unsafe extern "C" fn openuu_send_app_action(
 }
 
 #[no_mangle]
+pub unsafe extern "C" fn openuu_send_host_screen_power_req(
+    rt: *mut OpenUURuntime,
+    screen_off: bool,
+) -> i32 {
+    if rt.is_null() {
+        return -1;
+    }
+    send_control_async(
+        &*rt,
+        pb::control_envelope::Payload::HostScreenPowerReq(pb::HostScreenPowerRequest {
+            screen_off,
+        }),
+    )
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn openuu_send_host_screen_power_state(
+    rt: *mut OpenUURuntime,
+    supported: bool,
+    allowed_by_host: bool,
+    physical_lan: bool,
+    screen_off_active: bool,
+    status_hint: *const c_char,
+) -> i32 {
+    if rt.is_null() {
+        return -1;
+    }
+    let hint = if status_hint.is_null() {
+        String::new()
+    } else {
+        CStr::from_ptr(status_hint)
+            .to_str()
+            .unwrap_or_default()
+            .to_string()
+    };
+    send_control_async(
+        &*rt,
+        pb::control_envelope::Payload::HostScreenPowerState(pb::HostScreenPowerState {
+            supported,
+            allowed_by_host,
+            physical_lan,
+            screen_off_active,
+            status_hint: hint,
+        }),
+    )
+}
+
+#[no_mangle]
 pub unsafe extern "C" fn openuu_send_resize_window(
     rt: *mut OpenUURuntime,
     window_id: u32,
@@ -6907,6 +6984,7 @@ mod tests {
                         if v["type"] == "link_quality"
                             && v["peer_os"].as_str() == Some(std::env::consts::OS)
                         {
+                            assert_eq!(v["physical_lan"], true);
                             got_peer_os = true;
                             break;
                         }
@@ -6947,12 +7025,14 @@ mod tests {
             );
             assert_eq!(openuu_request_app_list_ex(client_rt, true), 0);
             assert_eq!(openuu_send_app_action(client_rt, 1, bid_c.as_ptr(), 777, 101), 0);
+            assert_eq!(openuu_send_host_screen_power_req(client_rt, true), 0);
 
             let mut seen_vp = false;
             let mut seen_scroll = false;
             let mut seen_list = false;
             let mut seen_action = false;
-            for _ in 0..20 {
+            let mut seen_power_req = false;
+            for _ in 0..25 {
                 if let Ok(raw) = h_ctrl_rx.recv_timeout(Duration::from_millis(250)) {
                     if let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) {
                         match v["type"].as_str().unwrap_or("") {
@@ -6986,15 +7066,25 @@ mod tests {
                                 assert_eq!(v["pid"], 777);
                                 seen_action = true;
                             }
+                            "host_screen_power_req" => {
+                                assert_eq!(v["screen_off"], true);
+                                seen_power_req = true;
+                            }
                             _ => {}
                         }
                     }
                 }
-                if seen_vp && seen_scroll && seen_list && seen_action {
+                if seen_vp && seen_scroll && seen_list && seen_action && seen_power_req {
                     break;
                 }
             }
-            assert!(seen_vp && seen_scroll && seen_list && seen_action);
+            assert!(seen_vp && seen_scroll && seen_list && seen_action && seen_power_req);
+
+            let hint_ok = CString::new("ok").unwrap();
+            assert_eq!(
+                openuu_send_host_screen_power_state(host_rt, true, true, true, true, hint_ok.as_ptr()),
+                0
+            );
 
             // Host replies with rich AppInfo list
             let apps_json = CString::new(
@@ -7004,7 +7094,8 @@ mod tests {
             assert_eq!(openuu_send_app_list_json(host_rt, apps_json.as_ptr()), 0);
 
             let mut got_rich_apps = false;
-            for _ in 0..15 {
+            let mut got_power_state = false;
+            for _ in 0..20 {
                 if let Ok(raw) = c_ctrl_rx.recv_timeout(Duration::from_millis(250)) {
                     if let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) {
                         if v["type"] == "list_apps_resp" {
@@ -7016,12 +7107,21 @@ mod tests {
                             assert_eq!(arr[1]["is_installed_only"], true);
                             assert_eq!(arr[1]["english_name"], "Notes");
                             got_rich_apps = true;
-                            break;
+                        } else if v["type"] == "host_screen_power_state" {
+                            assert_eq!(v["supported"], true);
+                            assert_eq!(v["allowed_by_host"], true);
+                            assert_eq!(v["physical_lan"], true);
+                            assert_eq!(v["screen_off_active"], true);
+                            assert_eq!(v["status_hint"], "ok");
+                            got_power_state = true;
                         }
                     }
                 }
+                if got_rich_apps && got_power_state {
+                    break;
+                }
             }
-            assert!(got_rich_apps, "client must receive rich app list response");
+            assert!(got_rich_apps && got_power_state, "client must receive rich app list and screen power state");
 
             openuu_disconnect(client_rt);
             openuu_stop_host(host_rt);

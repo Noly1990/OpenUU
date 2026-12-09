@@ -285,10 +285,27 @@ public static class L10n
         ["原连接串可能已变更，正在向寻址服务查询最新地址..."] = "core.exact.ticket_stale",
         ["已获取最新在线地址，正在初始化第 2 次穿透重连..."] = "core.exact.retry_2nd",
         ["检测到本机网络通道可能已失效，正在重建打洞组件并自动重试..."] = "core.exact.rebuild_net",
-        ["重试连接超时（22s）：请检查双方网络/代理或自建中继连通性"] = "core.exact.retry_timeout"
+        ["重试连接超时（22s）：请检查双方网络/代理或自建中继连通性"] = "core.exact.retry_timeout",
+        ["正在通过加密中继节点寻呼远端主机..."] = "core.exact.paging_relay",
+        ["正在穿透双端路由器 NAT 防火墙，协商最优低延迟路径..."] = "core.exact.traversing_nat",
+        ["直连打洞响应较慢，正在并行等待加密中继通道兜底握手（已用时 6s）..."] = "core.exact.slow_direct_6s",
+        ["跨网链路延迟较高，仍在持续重试握手中（已用时 11s）..."] = "core.exact.high_latency_11s",
+        ["仍在等待远端主机响应（16s / 22s 超时保护，请确认被控端在线）..."] = "core.exact.waiting_host_16s",
+        ["直连握手超时，正在切换跨网穿透重试..."] = "core.exact.direct_timeout_retry",
+        ["跨网握手超时：远端主机未响应身份认证"] = "core.exact.wan_handshake_timeout",
+        ["连接超时：对方设备离线或中继/UDP 不可达"] = "core.exact.timeout_offline",
+        ["握手超时：远端主机未响应身份认证"] = "core.exact.handshake_timeout",
+        ["未配置设备码寻址服务器地址 (coord_url)"] = "core.exact.no_coord_url",
+        ["未获取到有效的发布版本信息"] = "core.exact.no_valid_release",
+        ["未获取到有效的测试版发布信息"] = "core.exact.no_valid_beta",
+        ["已最小化"] = "core.exact.win_minimized",
+        ["全屏"] = "core.exact.win_fullscreen",
+        ["其他桌面"] = "core.exact.win_other_space",
+        ["虚拟屏"] = "core.exact.win_virtual_display",
+        ["外接屏"] = "core.exact.win_external_display"
     };
 
-    private static string TranslateCoreExtra(string raw, Dictionary<string, string> extra)
+    private static string? TranslateCoreExtra(string raw, Dictionary<string, string> extra)
     {
         string TrFrag(string s) => s
             .Replace("设备代码不存在或访问密码错误", extra.GetValueOrDefault("core.frag.invalid_code_pin", "Invalid device code or access password"))
@@ -302,20 +319,48 @@ public static class L10n
             .Replace("中继保底", extra.GetValueOrDefault("core.frag.relay", "Relay"))
             .Replace("加密中继", extra.GetValueOrDefault("core.frag.encrypted_relay", "Encrypted Relay"));
 
-        string Fmt(string key, string arg)
-            => extra.TryGetValue(key, out var tpl) ? tpl.Replace("{0}", arg) : arg;
+        string? Fmt(string key, string arg)
+            => extra.TryGetValue(key, out var tpl) ? tpl.Replace("{0}", arg) : null;
 
         if (CoreExactKeyMap.TryGetValue(raw, out var exactKey) && extra.TryGetValue(exactKey, out var exactVal))
             return exactVal;
 
         if (raw.StartsWith("error: ", StringComparison.Ordinal))
-            return Fmt("core.tpl.error", TranslateCoreExtra(raw["error: ".Length..], extra));
+            return Fmt("core.tpl.error", TranslateCoreMessage(raw["error: ".Length..]));
+        if (raw.StartsWith("跨网组件启动失败: ", StringComparison.Ordinal))
+            return Fmt("core.tpl.wan_start_fail", raw["跨网组件启动失败: ".Length..]);
+        if (raw.StartsWith("寻址注册拒绝: ", StringComparison.Ordinal))
+            return Fmt("core.tpl.coord_reg_rejected", TranslateCoreMessage(raw["寻址注册拒绝: ".Length..]));
+        if (raw.StartsWith("中继在线（寻址服务暂不可达，可用连接串直连: ", StringComparison.Ordinal) && raw.EndsWith("）", StringComparison.Ordinal))
+            return Fmt("core.tpl.relay_online_coord_down", raw["中继在线（寻址服务暂不可达，可用连接串直连: ".Length..^1]);
+        if (raw.StartsWith("寻址服务连接失败: ", StringComparison.Ordinal))
+            return Fmt("core.tpl.coord_conn_fail", raw["寻址服务连接失败: ".Length..]);
         if (raw.StartsWith("正在解析目标地址 ", StringComparison.Ordinal) && raw.EndsWith("...", StringComparison.Ordinal))
             return Fmt("core.tpl.resolving_addr", raw["正在解析目标地址 ".Length..^3]);
         if (raw.StartsWith("正在解析历史直连地址 ", StringComparison.Ordinal) && raw.EndsWith("...", StringComparison.Ordinal))
             return Fmt("core.tpl.resolving_cached", raw["正在解析历史直连地址 ".Length..^3]);
         if (raw.StartsWith("正在向 ", StringComparison.Ordinal) && raw.EndsWith(" 发起 QUIC 加密握手与身份验证...", StringComparison.Ordinal))
             return Fmt("core.tpl.quic_handshake", raw["正在向 ".Length..^" 发起 QUIC 加密握手与身份验证...".Length]);
+        if (raw.StartsWith("发现同局域网设备 ", StringComparison.Ordinal) && raw.EndsWith("，正在建立局域网高速直连...", StringComparison.Ordinal))
+            return Fmt("core.tpl.found_lan_device", raw["发现同局域网设备 ".Length..^"，正在建立局域网高速直连...".Length]);
+        if (raw.StartsWith("正在连接寻址服务验证设备码 ", StringComparison.Ordinal) && raw.EndsWith("...", StringComparison.Ordinal))
+            return Fmt("core.tpl.verifying_code", raw["正在连接寻址服务验证设备码 ".Length..^3]);
+        if (raw.StartsWith("正在通过已信任设备密钥获取 ", StringComparison.Ordinal) && raw.EndsWith(" 最新在线地址...", StringComparison.Ordinal))
+            return Fmt("core.tpl.trusted_key_lookup", raw["正在通过已信任设备密钥获取 ".Length..^" 最新在线地址...".Length]);
+        if (raw.StartsWith("正在查询已信任设备 ", StringComparison.Ordinal) && raw.EndsWith(" 的最新在线地址...", StringComparison.Ordinal))
+            return Fmt("core.tpl.trusted_device_lookup", raw["正在查询已信任设备 ".Length..^" 的最新在线地址...".Length]);
+        if (raw.StartsWith("检测到同网段内网地址 ", StringComparison.Ordinal) && raw.EndsWith("，正在并发竞速内网直连与跨网穿透...", StringComparison.Ordinal))
+            return Fmt("core.tpl.same_subnet_race", raw["检测到同网段内网地址 ".Length..^"，正在并发竞速内网直连与跨网穿透...".Length]);
+        if (raw.StartsWith("正在并发发起 IPv6 / UDP 打洞（", StringComparison.Ordinal) && raw.EndsWith(" 个候选地址）与中继保底握手...", StringComparison.Ordinal))
+            return Fmt("core.tpl.race_ipv6_udp", raw["正在并发发起 IPv6 / UDP 打洞（".Length..^" 个候选地址）与中继保底握手...".Length]);
+        if (raw.StartsWith("正在并发发起 P2P 打洞（", StringComparison.Ordinal) && raw.EndsWith(" 个候选地址）与加密中继握手...", StringComparison.Ordinal))
+            return Fmt("core.tpl.race_p2p", raw["正在并发发起 P2P 打洞（".Length..^" 个候选地址）与加密中继握手...".Length]);
+        if (raw.StartsWith("正在向 ", StringComparison.Ordinal) && raw.EndsWith(" 个候选直连地址发起 UDP / IPv6 穿透...", StringComparison.Ordinal))
+            return Fmt("core.tpl.direct_udp_ipv6", raw["正在向 ".Length..^" 个候选直连地址发起 UDP / IPv6 穿透...".Length]);
+        if (raw.StartsWith("网络隧道已打通（", StringComparison.Ordinal) && raw.EndsWith("），正在校验访问密码与设备身份...", StringComparison.Ordinal))
+            return Fmt("core.tpl.tunnel_established", TrFrag(raw["网络隧道已打通（".Length..^"），正在校验访问密码与设备身份...".Length]));
+        if (raw.StartsWith("connected to host: ", StringComparison.Ordinal))
+            return Fmt("core.tpl.connected_to_host", TrFrag(raw["connected to host: ".Length..]));
         if (raw.StartsWith("正在查询设备代码 ", StringComparison.Ordinal) && raw.EndsWith(" 的在线地址与中继路由...", StringComparison.Ordinal))
             return Fmt("core.tpl.lookup_code", raw["正在查询设备代码 ".Length..^" 的在线地址与中继路由...".Length]);
         if (raw.StartsWith("已获取目标节点路由", StringComparison.Ordinal))
@@ -334,6 +379,16 @@ public static class L10n
             return Fmt("core.tpl.coord_req_fail", raw["寻址服务请求失败: ".Length..]);
         if (raw.StartsWith("寻址服务暂不可达（", StringComparison.Ordinal))
             return Fmt("core.tpl.coord_unreachable", raw["寻址服务暂不可达（".Length..].TrimEnd('）'));
+        if (raw.StartsWith("查询寻址服务失败: ", StringComparison.Ordinal))
+            return Fmt("core.tpl.coord_query_fail", raw["查询寻址服务失败: ".Length..]);
+        if (raw.StartsWith("寻址服务返回 HTTP ", StringComparison.Ordinal))
+            return Fmt("core.tpl.coord_http_err", raw["寻址服务返回 HTTP ".Length..]);
+        if (raw.StartsWith("解析寻址响应失败: ", StringComparison.Ordinal))
+            return Fmt("core.tpl.coord_parse_fail", raw["解析寻址响应失败: ".Length..]);
+        if (raw.StartsWith("批量查询寻址服务失败: ", StringComparison.Ordinal))
+            return Fmt("core.tpl.coord_batch_query_fail", raw["批量查询寻址服务失败: ".Length..]);
+        if (raw.StartsWith("解析批量寻址响应失败: ", StringComparison.Ordinal))
+            return Fmt("core.tpl.coord_batch_parse_fail", raw["解析批量寻址响应失败: ".Length..]);
         if (raw.StartsWith("访问密码或身份认证失败: ", StringComparison.Ordinal))
             return Fmt("core.tpl.auth_fail", raw["访问密码或身份认证失败: ".Length..]);
         if (raw.StartsWith("建立穿透通道失败: ", StringComparison.Ordinal))
@@ -348,8 +403,21 @@ public static class L10n
             return Fmt("core.tpl.invalid_ticket", raw["跨网连接串无效: ".Length..]);
         if (raw.StartsWith("寻址服务注册失败: ", StringComparison.Ordinal))
             return Fmt("core.tpl.coord_reg_fail", raw["寻址服务注册失败: ".Length..]);
+        if (raw.StartsWith("请求更新接口失败: ", StringComparison.Ordinal))
+            return Fmt("core.tpl.update_req_fail", raw["请求更新接口失败: ".Length..]);
+        if (raw.StartsWith("更新接口返回 HTTP ", StringComparison.Ordinal))
+            return Fmt("core.tpl.update_http_err", raw["更新接口返回 HTTP ".Length..]);
+        if (raw.StartsWith("解析版本信息失败: ", StringComparison.Ordinal))
+            return Fmt("core.tpl.update_parse_fail", raw["解析版本信息失败: ".Length..]);
+        if (raw.StartsWith("请求更新列表失败: ", StringComparison.Ordinal))
+            return Fmt("core.tpl.update_list_req_fail", raw["请求更新列表失败: ".Length..]);
+        if (raw.StartsWith("解析版本列表失败: ", StringComparison.Ordinal))
+            return Fmt("core.tpl.update_list_parse_fail", raw["解析版本列表失败: ".Length..]);
+        if (raw.StartsWith("HTTP 客户端初始化失败: ", StringComparison.Ordinal))
+            return Fmt("core.tpl.http_client_init_fail", raw["HTTP 客户端初始化失败: ".Length..]);
 
-        return TrFrag(raw);
+        string replaced = TrFrag(raw);
+        return replaced != raw ? replaced : null;
     }
 
     public static string TranslateCoreMessage(string raw)
@@ -360,7 +428,11 @@ public static class L10n
 
         var extra = GetExtraTable(lang);
         if (extra != null)
-            return TranslateCoreExtra(raw, extra);
+        {
+            var translated = TranslateCoreExtra(raw, extra);
+            if (translated != null)
+                return translated;
+        }
 
         if (CoreExactMap.TryGetValue(raw, out var exact))
             return lang == ResolvedLanguage.ZhHant ? exact.ZhHant : exact.En;
@@ -368,7 +440,29 @@ public static class L10n
         if (raw.StartsWith("error: ", StringComparison.Ordinal))
         {
             string inner = TranslateCoreMessage(raw["error: ".Length..]);
-            return lang == ResolvedLanguage.En ? $"Error: {inner}" : $"錯誤：{inner}";
+            return lang == ResolvedLanguage.ZhHant ? $"錯誤：{inner}" : $"Error: {inner}";
+        }
+        if (raw.StartsWith("跨网组件启动失败: ", StringComparison.Ordinal))
+        {
+            string detail = raw["跨网组件启动失败: ".Length..];
+            return lang == ResolvedLanguage.ZhHant ? $"跨網元件啟動失敗: {detail}" : $"WAN component failed to start: {detail}";
+        }
+        if (raw.StartsWith("寻址注册拒绝: ", StringComparison.Ordinal))
+        {
+            string detail = TranslateCoreMessage(raw["寻址注册拒绝: ".Length..]);
+            return lang == ResolvedLanguage.ZhHant ? $"尋址註冊拒絕: {detail}" : $"Signaling registration rejected: {detail}";
+        }
+        if (raw.StartsWith("中继在线（寻址服务暂不可达，可用连接串直连: ", StringComparison.Ordinal) && raw.EndsWith("）", StringComparison.Ordinal))
+        {
+            string detail = raw["中继在线（寻址服务暂不可达，可用连接串直连: ".Length..^1];
+            return lang == ResolvedLanguage.ZhHant
+                ? $"中繼線上（尋址服務暫不可達，可用連線串直連: {detail}）"
+                : $"Relay online (signaling unreachable; direct link available: {detail})";
+        }
+        if (raw.StartsWith("寻址服务连接失败: ", StringComparison.Ordinal))
+        {
+            string detail = raw["寻址服务连接失败: ".Length..];
+            return lang == ResolvedLanguage.ZhHant ? $"尋址服務連線失敗: {detail}" : $"Failed to connect to signaling server: {detail}";
         }
         if (raw.StartsWith("正在解析目标地址 ", StringComparison.Ordinal) && raw.EndsWith("...", StringComparison.Ordinal))
         {
@@ -479,6 +573,129 @@ public static class L10n
             string rest = raw["寻址服务注册失败: ".Length..];
             return lang == ResolvedLanguage.ZhHant ? $"尋址服務註冊失敗: {rest}" : $"Signaling registration failed: {rest}";
         }
+        if (raw.StartsWith("发现同局域网设备 ", StringComparison.Ordinal) && raw.EndsWith("，正在建立局域网高速直连...", StringComparison.Ordinal))
+        {
+            string inner = raw["发现同局域网设备 ".Length..^"，正在建立局域网高速直连...".Length];
+            return lang == ResolvedLanguage.ZhHant
+                ? $"發現同區域網路裝置 {inner}，正在建立區域網路高速直連..."
+                : $"Found LAN device {inner}, establishing high-speed LAN connection...";
+        }
+        if (raw.StartsWith("正在连接寻址服务验证设备码 ", StringComparison.Ordinal) && raw.EndsWith("...", StringComparison.Ordinal))
+        {
+            string code = raw["正在连接寻址服务验证设备码 ".Length..^3];
+            return lang == ResolvedLanguage.ZhHant
+                ? $"正在連線尋址服務驗證裝置碼 {code}..."
+                : $"Verifying device code {code} with signaling server...";
+        }
+        if (raw.StartsWith("正在通过已信任设备密钥获取 ", StringComparison.Ordinal) && raw.EndsWith(" 最新在线地址...", StringComparison.Ordinal))
+        {
+            string code = raw["正在通过已信任设备密钥获取 ".Length..^" 最新在线地址...".Length];
+            return lang == ResolvedLanguage.ZhHant
+                ? $"正在透過已信任裝置金鑰取得 {code} 最新線上位址..."
+                : $"Fetching latest online address for {code} via trusted key...";
+        }
+        if (raw.StartsWith("正在查询已信任设备 ", StringComparison.Ordinal) && raw.EndsWith(" 的最新在线地址...", StringComparison.Ordinal))
+        {
+            string name = raw["正在查询已信任设备 ".Length..^" 的最新在线地址...".Length];
+            return lang == ResolvedLanguage.ZhHant
+                ? $"正在查詢已信任裝置 {name} 的最新線上位址..."
+                : $"Querying latest online address for trusted device {name}...";
+        }
+        if (raw.StartsWith("检测到同网段内网地址 ", StringComparison.Ordinal) && raw.EndsWith("，正在并发竞速内网直连与跨网穿透...", StringComparison.Ordinal))
+        {
+            string addr = raw["检测到同网段内网地址 ".Length..^"，正在并发竞速内网直连与跨网穿透...".Length];
+            return lang == ResolvedLanguage.ZhHant
+                ? $"偵測到同網段內網位址 {addr}，正在並行競速內網直連與跨網穿透..."
+                : $"Detected same-subnet address {addr}, racing LAN direct & WAN traversal...";
+        }
+        if (raw.StartsWith("正在并发发起 IPv6 / UDP 打洞（", StringComparison.Ordinal) && raw.EndsWith(" 个候选地址）与中继保底握手...", StringComparison.Ordinal))
+        {
+            string cnt = raw["正在并发发起 IPv6 / UDP 打洞（".Length..^" 个候选地址）与中继保底握手...".Length];
+            return lang == ResolvedLanguage.ZhHant
+                ? $"正在並行發起 IPv6 / UDP 打洞（{cnt} 個候選位址）與中繼備援交握..."
+                : $"Racing IPv6 / UDP hole-punching ({cnt} candidates) with relay fallback...";
+        }
+        if (raw.StartsWith("正在并发发起 P2P 打洞（", StringComparison.Ordinal) && raw.EndsWith(" 个候选地址）与加密中继握手...", StringComparison.Ordinal))
+        {
+            string cnt = raw["正在并发发起 P2P 打洞（".Length..^" 个候选地址）与加密中继握手...".Length];
+            return lang == ResolvedLanguage.ZhHant
+                ? $"正在並行發起 P2P 打洞（{cnt} 個候選位址）與加密中繼交握..."
+                : $"Racing P2P hole-punching ({cnt} candidates) with encrypted relay...";
+        }
+        if (raw.StartsWith("正在向 ", StringComparison.Ordinal) && raw.EndsWith(" 个候选直连地址发起 UDP / IPv6 穿透...", StringComparison.Ordinal))
+        {
+            string cnt = raw["正在向 ".Length..^" 个候选直连地址发起 UDP / IPv6 穿透...".Length];
+            return lang == ResolvedLanguage.ZhHant
+                ? $"正在向 {cnt} 個候選直連位址發起 UDP / IPv6 穿透..."
+                : $"Starting UDP / IPv6 traversal across {cnt} direct candidates...";
+        }
+        if (raw.StartsWith("网络隧道已打通（", StringComparison.Ordinal) && raw.EndsWith("），正在校验访问密码与设备身份...", StringComparison.Ordinal))
+        {
+            string mode = TranslateFragments(raw["网络隧道已打通（".Length..^"），正在校验访问密码与设备身份...".Length], lang);
+            return lang == ResolvedLanguage.ZhHant
+                ? $"網路通道已打通（{mode}），正在驗證存取密碼與裝置身分..."
+                : $"Tunnel established ({mode}), verifying password & device identity...";
+        }
+        if (raw.StartsWith("connected to host: ", StringComparison.Ordinal))
+        {
+            string rest = TranslateFragments(raw["connected to host: ".Length..], lang);
+            return lang == ResolvedLanguage.ZhHant ? $"已連線至主機: {rest}" : $"Connected to host: {rest}";
+        }
+        if (raw.StartsWith("查询寻址服务失败: ", StringComparison.Ordinal))
+        {
+            string detail = raw["查询寻址服务失败: ".Length..];
+            return lang == ResolvedLanguage.ZhHant ? $"查詢尋址服務失敗: {detail}" : $"Failed to query signaling server: {detail}";
+        }
+        if (raw.StartsWith("寻址服务返回 HTTP ", StringComparison.Ordinal))
+        {
+            string code = raw["寻址服务返回 HTTP ".Length..];
+            return lang == ResolvedLanguage.ZhHant ? $"尋址服務回傳 HTTP {code}" : $"Signaling server returned HTTP {code}";
+        }
+        if (raw.StartsWith("解析寻址响应失败: ", StringComparison.Ordinal))
+        {
+            string detail = raw["解析寻址响应失败: ".Length..];
+            return lang == ResolvedLanguage.ZhHant ? $"解析尋址回應失敗: {detail}" : $"Failed to parse signaling response: {detail}";
+        }
+        if (raw.StartsWith("批量查询寻址服务失败: ", StringComparison.Ordinal))
+        {
+            string detail = raw["批量查询寻址服务失败: ".Length..];
+            return lang == ResolvedLanguage.ZhHant ? $"批次查詢尋址服務失敗: {detail}" : $"Failed to batch-query signaling server: {detail}";
+        }
+        if (raw.StartsWith("解析批量寻址响应失败: ", StringComparison.Ordinal))
+        {
+            string detail = raw["解析批量寻址响应失败: ".Length..];
+            return lang == ResolvedLanguage.ZhHant ? $"解析批次尋址回應失敗: {detail}" : $"Failed to parse batch signaling response: {detail}";
+        }
+        if (raw.StartsWith("请求更新接口失败: ", StringComparison.Ordinal))
+        {
+            string detail = raw["请求更新接口失败: ".Length..];
+            return lang == ResolvedLanguage.ZhHant ? $"請求更新介面失敗: {detail}" : $"Update API request failed: {detail}";
+        }
+        if (raw.StartsWith("更新接口返回 HTTP ", StringComparison.Ordinal))
+        {
+            string code = raw["更新接口返回 HTTP ".Length..];
+            return lang == ResolvedLanguage.ZhHant ? $"更新介面回傳 HTTP {code}" : $"Update server returned HTTP {code}";
+        }
+        if (raw.StartsWith("解析版本信息失败: ", StringComparison.Ordinal))
+        {
+            string detail = raw["解析版本信息失败: ".Length..];
+            return lang == ResolvedLanguage.ZhHant ? $"解析版本資訊失敗: {detail}" : $"Failed to parse version info: {detail}";
+        }
+        if (raw.StartsWith("请求更新列表失败: ", StringComparison.Ordinal))
+        {
+            string detail = raw["请求更新列表失败: ".Length..];
+            return lang == ResolvedLanguage.ZhHant ? $"請求更新清單失敗: {detail}" : $"Failed to fetch release list: {detail}";
+        }
+        if (raw.StartsWith("解析版本列表失败: ", StringComparison.Ordinal))
+        {
+            string detail = raw["解析版本列表失败: ".Length..];
+            return lang == ResolvedLanguage.ZhHant ? $"解析版本清單失敗: {detail}" : $"Failed to parse release list: {detail}";
+        }
+        if (raw.StartsWith("HTTP 客户端初始化失败: ", StringComparison.Ordinal))
+        {
+            string detail = raw["HTTP 客户端初始化失败: ".Length..];
+            return lang == ResolvedLanguage.ZhHant ? $"HTTP 用戶端初始化失敗: {detail}" : $"Failed to initialize HTTP client: {detail}";
+        }
 
         return TranslateFragments(raw, lang);
     }
@@ -533,7 +750,24 @@ public static class L10n
         ["原连接串可能已变更，正在向寻址服务查询最新地址..."] = ("原連線串可能已變更，正在向尋址服務查詢最新位址...", "Direct link may be stale, querying signaling server..."),
         ["已获取最新在线地址，正在初始化第 2 次穿透重连..."] = ("已取得最新線上位址，正在初始化第 2 次穿透重連...", "Fetched latest address, starting 2nd traversal attempt..."),
         ["检测到本机网络通道可能已失效，正在重建打洞组件并自动重试..."] = ("偵測到本機網路通道可能已失效，正在重建打洞元件並自動重試...", "Local network path may be stale, rebuilding traversal engine..."),
-        ["重试连接超时（22s）：请检查双方网络/代理或自建中继连通性"] = ("重試連線逾時（22s）：請檢查雙方網路/代理或自建中繼連通性", "Retry timed out (22s): check network, proxy, or relay")
+        ["重试连接超时（22s）：请检查双方网络/代理或自建中继连通性"] = ("重試連線逾時（22s）：請檢查雙方網路/代理或自建中繼連通性", "Retry timed out (22s): check network, proxy, or relay"),
+        ["正在通过加密中继节点寻呼远端主机..."] = ("正在透過加密中繼節點呼叫遠端主機...", "Reaching remote host via encrypted relay..."),
+        ["正在穿透双端路由器 NAT 防火墙，协商最优低延迟路径..."] = ("正在穿透雙端路由器 NAT 防火牆，協商最佳低延遲路徑...", "Traversing NAT firewalls and negotiating lowest-latency path..."),
+        ["直连打洞响应较慢，正在并行等待加密中继通道兜底握手（已用时 6s）..."] = ("直連打洞回應較慢，正在並行等待加密中繼通道備援交握（已耗時 6s）...", "Direct traversal is slow, waiting for encrypted relay fallback (6s)..."),
+        ["跨网链路延迟较高，仍在持续重试握手中（已用时 11s）..."] = ("跨網鏈路延遲較高，仍在持續重試交握中（已耗時 11s）...", "High WAN latency, continuing handshake retries (11s)..."),
+        ["仍在等待远端主机响应（16s / 22s 超时保护，请确认被控端在线）..."] = ("仍在等待遠端主機回應（16s / 22s 逾時保護，請確認被控端在線）...", "Still waiting for remote host response (16s / 22s timeout; ensure host is online)..."),
+        ["直连握手超时，正在切换跨网穿透重试..."] = ("直連交握逾時，正在切換跨網穿透重試...", "Direct handshake timed out, switching to WAN traversal retry..."),
+        ["跨网握手超时：远端主机未响应身份认证"] = ("跨網交握逾時：遠端主機未回應身分驗證", "WAN handshake timed out: remote host did not respond to auth"),
+        ["连接超时：对方设备离线或中继/UDP 不可达"] = ("連線逾時：對方裝置離線或中繼/UDP 無法連線", "Connection timed out: remote device offline or relay/UDP unreachable"),
+        ["握手超时：远端主机未响应身份认证"] = ("交握逾時：遠端主機未回應身分驗證", "Handshake timed out: remote host did not respond to auth"),
+        ["未配置设备码寻址服务器地址 (coord_url)"] = ("未設定裝置碼尋址伺服器位址 (coord_url)", "Signaling server URL (coord_url) is not configured"),
+        ["未获取到有效的发布版本信息"] = ("未取得有效的發佈版本資訊", "No valid release info received"),
+        ["未获取到有效的测试版发布信息"] = ("未取得有效的測試版發佈資訊", "No valid beta release info received"),
+        ["已最小化"] = ("已最小化", "Minimized"),
+        ["全屏"] = ("全螢幕", "Fullscreen"),
+        ["其他桌面"] = ("其他桌面", "Other Space"),
+        ["虚拟屏"] = ("虛擬螢幕", "Virtual Display"),
+        ["外接屏"] = ("外接螢幕", "External Display")
     };
 
     private static readonly Dictionary<string, (string ZhHans, string ZhHant, string En)> Strings = new(StringComparer.Ordinal)
@@ -575,6 +809,7 @@ public static class L10n
         ["sidebar.start"] = ("开启", "開啟", "Start"),
         ["sidebar.stop"] = ("关闭", "關閉", "Stop"),
         ["sidebar.summary"] = ("并发远控：{0} 台 · {1} 窗", "並發遠控：{0} 台 · {1} 窗", "Active: {0} hosts · {1} win"),
+        ["sidebar.devices_badge_tip"] = ("在线 {0} 台 / 共 {1} 台（当前已连接 {2} 台）", "線上 {0} 台 / 共 {1} 台（目前已連線 {2} 台）", "{0} online / {1} total ({2} connected)"),
         ["sidebar.disconnect_all"] = ("全部断开远控", "全部中斷遠控", "Disconnect All"),
         ["sidebar.update_pill"] = ("⬆ 新版本 {0} · 点击更新", "⬆ 新版本 {0} · 點擊更新", "⬆ New {0} · Update"),
         ["sidebar.update_pill_default"] = ("⬆ 发现新版本 · 点击更新", "⬆ 發現新版本 · 點擊更新", "⬆ Update Available"),
@@ -1191,6 +1426,10 @@ public static class L10n
         ["community.announcements_empty"] = ("暂无公告", "暫無公告", "No announcements yet."),
         ["community.image_unavailable"] = ("图片暂未上传或加载失败", "圖片暫未上傳或載入失敗", "Image unavailable"),
         ["community.copied"] = ("已复制", "已複製", "Copied"),
-        ["community.open_link"] = ("打开链接", "開啟連結", "Open Link")
+        ["community.open_link"] = ("打开链接", "開啟連結", "Open Link"),
+        ["proxy.phone_screen_off_tip"] = ("熄灭被控手机屏幕（局域网省电防烧屏）", "熄滅被控手機螢幕（區域網路省電防烙印）", "Turn Off Phone Screen (LAN Power Saving)"),
+        ["proxy.phone_screen_wake_tip"] = ("被控手机已熄屏 · 点击恢复亮屏", "被控手機已熄屏 · 點擊恢復亮屏", "Phone Screen Is Off · Click to Wake"),
+        ["proxy.phone_screen_off_lan_only_tip"] = ("手机熄屏仅支持物理局域网直连", "手機熄屏僅支援實體區域網路直連", "Phone Screen-Off Is Available on Physical LAN Only"),
+        ["proxy.phone_screen_off_disabled_host_tip"] = ("请先在被控手机端开启「局域网被控允许熄屏」", "請先在被控手機端開啟「區域網路被控允許熄屏」", "Enable \"Allow Screen-Off on LAN\" on the Phone First")
     };
 }

@@ -58,6 +58,10 @@ guess_content_type() {
     *.msi) echo "application/x-msi" ;;
     *.zip) echo "application/zip" ;;
     *.apk) echo "application/vnd.android.package-archive" ;;
+    *.ipa) echo "application/octet-stream" ;;
+    *.deb) echo "application/vnd.debian.binary-package" ;;
+    *.tar.gz|*.tgz) echo "application/gzip" ;;
+    *.appimage) echo "application/x-executable" ;;
     *.txt) echo "text/plain; charset=utf-8" ;;
     *) echo "application/octet-stream" ;;
   esac

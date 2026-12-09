@@ -68,6 +68,29 @@ if [ -f "$ROOT_DIR/build/OpenUU-Windows-x64.zip" ]; then
   cp "$ROOT_DIR/build/OpenUU-Windows-x64.zip" "$REL_DIR/OpenUU-v${RELEASE_VERSION}-Windows-x64.zip"
 fi
 
+# Include native Linux packages (.deb, portable .tar.gz, .AppImage) for amd64/x86_64 and arm64
+LINUX_DIR="$ROOT_DIR/build/linux"
+if [ -d "$LINUX_DIR" ]; then
+  for suffix in \
+    "Linux-amd64.deb" \
+    "Linux-arm64.deb" \
+    "Linux-x86_64.tar.gz" \
+    "Linux-arm64.tar.gz" \
+    "Linux-x86_64.AppImage" \
+    "Linux-arm64.AppImage"
+  do
+    exact_cand="$LINUX_DIR/OpenUU-v${RELEASE_VERSION}-${suffix}"
+    canon_cand="$LINUX_DIR/OpenUU-${suffix}"
+    if [ -f "$exact_cand" ]; then
+      echo "==> Including OpenUU-v${RELEASE_VERSION}-${suffix} ..."
+      cp "$exact_cand" "$REL_DIR/OpenUU-v${RELEASE_VERSION}-${suffix}"
+    elif [ -f "$canon_cand" ]; then
+      echo "==> Including OpenUU-v${RELEASE_VERSION}-${suffix} (from OpenUU-${suffix}) ..."
+      cp "$canon_cand" "$REL_DIR/OpenUU-v${RELEASE_VERSION}-${suffix}"
+    fi
+  done
+fi
+
 if [ -f "$ROOT_DIR/deploy/cloudflare-worker/public/web/pkg/openuu_web_bg.wasm" ]; then
   echo "==> Packaging OpenUU-v${RELEASE_VERSION}-Web-Client.zip (Static Web Client)..."
   WEB_STAGE="$(mktemp -d "/tmp/openuu-web-stage.XXXXXX")"

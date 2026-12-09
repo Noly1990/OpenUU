@@ -82,6 +82,7 @@ fun LocalAndroidHostCard(
     val preferredMode by viewModel.preferredHostMode.collectAsState()
     val windowScale by viewModel.virtualWindowScale.collectAsState()
     val hostQualityPreset by viewModel.hostQualityPreset.collectAsState()
+    val allowLanScreenOff by viewModel.allowLanScreenOff.collectAsState()
     val enhancedState by viewModel.enhancedEngineState.collectAsState()
     val isAccessibilityOn by viewModel.isAccessibilityEnabled.collectAsState()
     val suppressSafetyPrompt by viewModel.suppressHostAntiFraud.collectAsState()
@@ -526,6 +527,97 @@ fun LocalAndroidHostCard(
                                             color = if (selected) PrimaryText else SecondaryText,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                         )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(1.dp)
+                        ) {
+                            Text(
+                                text = tr("host.lan_screen_off_title"),
+                                fontSize = 11.sp,
+                                color = SecondaryText
+                            )
+                            Text(
+                                text = tr("host.lan_screen_off_desc"),
+                                fontSize = 9.5.sp,
+                                color = MutedText
+                            )
+                        }
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (hostState.isRunning &&
+                                hostState.connectedClientName.isNotBlank() &&
+                                hostState.isPhysicalLanSession &&
+                                allowLanScreenOff
+                            ) {
+                                Surface(
+                                    onClick = {
+                                        viewModel.setLocalHostScreenOffNow(!hostState.isScreenOffActive)
+                                    },
+                                    color = if (hostState.isScreenOffActive) AmberWarn.copy(alpha = 0.2f) else ElevatedBg,
+                                    shape = RoundedCornerShape(7.dp),
+                                    border = BorderStroke(
+                                        0.5.dp,
+                                        if (hostState.isScreenOffActive) AmberWarn.copy(alpha = 0.6f) else BorderCol
+                                    )
+                                ) {
+                                    Text(
+                                        text = if (hostState.isScreenOffActive) {
+                                            tr("host.wake_screen")
+                                        } else {
+                                            tr("host.turn_screen_off_now")
+                                        },
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = if (hostState.isScreenOffActive) AmberWarn else PrimaryText,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                color = ElevatedBg,
+                                shape = RoundedCornerShape(7.dp),
+                                border = BorderStroke(0.5.dp, BorderCol)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    listOf(false to tr("common.off"), true to tr("common.on")).forEach { (enabledVal, label) ->
+                                        val selected = allowLanScreenOff == enabledVal
+                                        Surface(
+                                            onClick = { viewModel.setAllowLanScreenOff(enabledVal) },
+                                            color = if (selected) PillSelectedBg else Color.Transparent,
+                                            shape = RoundedCornerShape(5.dp)
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                                color = if (selected) {
+                                                    if (enabledVal) GreenActive else PrimaryText
+                                                } else {
+                                                    SecondaryText
+                                                },
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }

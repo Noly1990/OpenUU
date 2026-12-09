@@ -6,12 +6,16 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -26,6 +30,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.MediaStore
 import android.util.Base64
 import android.util.DisplayMetrics
@@ -79,6 +84,8 @@ class AndroidHostService : Service(), NativeCallbackListener {
         const val ACTION_REFRESH_PIN = "ren.onekb.openuu.action.REFRESH_PIN"
         const val ACTION_UPDATE_VIRTUAL_DPI = "ren.onekb.openuu.action.UPDATE_VIRTUAL_DPI"
         const val ACTION_UPDATE_HOST_QUALITY = "ren.onekb.openuu.action.UPDATE_HOST_QUALITY"
+        const val ACTION_UPDATE_ALLOW_LAN_SCREEN_OFF = "ren.onekb.openuu.action.UPDATE_ALLOW_LAN_SCREEN_OFF"
+        const val ACTION_SET_HOST_SCREEN_OFF = "ren.onekb.openuu.action.SET_HOST_SCREEN_OFF"
 
         const val EXTRA_HOST_MODE = "extra_host_mode"
         const val EXTRA_RESULT_CODE = "extra_mp_result_code"
@@ -88,6 +95,8 @@ class AndroidHostService : Service(), NativeCallbackListener {
         const val EXTRA_SYNTHETIC_MODE = "extra_synthetic_mode"
         const val EXTRA_VIRTUAL_BASE_DPI = "extra_virtual_base_dpi"
         const val EXTRA_HOST_QUALITY = "extra_host_quality"
+        const val EXTRA_ALLOW_LAN_SCREEN_OFF = "extra_allow_lan_screen_off"
+        const val EXTRA_SCREEN_OFF_TARGET = "extra_screen_off_target"
 
         @Volatile
         private var activeInstance: AndroidHostService? = null
@@ -167,6 +176,26 @@ class AndroidHostService : Service(), NativeCallbackListener {
 
     @Volatile
     private var currentLinkMode: String = "lan"
+
+    @Volatile
+    private var currentPhysicalLan: Boolean = false
+
+    @Volatile
+    private var allowLanScreenOffPref: Boolean = false
+
+    @Volatile
+    private var isScreenOffActive: Boolean = false
+
+    private var cpuWakeLock: PowerManager.WakeLock? = null
+    private var screenReceiverRegistered: Boolean = false
+
+    private val physicalPowerKeyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == Intent.ACTION_SCREEN_OFF && isScreenOffActive) {
+                setHostPhysicalScreenOff(targetOff = false, reason = "local_power_key")
+            }
+        }
+    }
 
     @Volatile
     private var currentRttMs: Int = 0
@@ -264,6 +293,17 @@ class AndroidHostService : Service(), NativeCallbackListener {
         activeWindowTitle = L10n.t("hsvc.phone_screen")
         ensureNotificationChannel()
         hostQualityPreset = loadSavedHostQualityPref()
+        allowLanScreenOffPref = loadAllowLanScreenOffPref()
+        _hostState.update { it.copy(allowLanScreenOff = allowLanScreenOffPref) }
+        runCatching {
+            val filter = IntentFilter(Intent.ACTION_SCREEN_OFF)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(physicalPowerKeyReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(physicalPowerKeyReceiver, filter)
+            }
+            screenReceiverRegistered = true
+        }
         clipboardManager = runCatching {
             getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         }.getOrNull()
@@ -292,6 +332,8 @@ class AndroidHostService : Service(), NativeCallbackListener {
                     it.copy(
                         connectedClientName = "",
                         linkBadge = "",
+                        isPhysicalLanSession = false,
+                        isScreenOffActive = false,
                         isStreamingScreen = false,
                         openWindowCount = 0,
                         audioCaptureActive = false
@@ -352,6 +394,23 @@ class AndroidHostService : Service(), NativeCallbackListener {
                 }
                 return START_STICKY
             }
+            ACTION_UPDATE_ALLOW_LAN_SCREEN_OFF -> {
+                val allowed = intent.getBooleanExtra(EXTRA_ALLOW_LAN_SCREEN_OFF, false)
+                allowLanScreenOffPref = allowed
+                saveAllowLanScreenOffPref(allowed)
+                if (!allowed && isScreenOffActive) {
+                    setHostPhysicalScreenOff(targetOff = false, reason = "disabled_on_host")
+                } else {
+                    _hostState.update { it.copy(allowLanScreenOff = allowed) }
+                    pushHostScreenPowerStateToClient()
+                }
+                return START_STICKY
+            }
+            ACTION_SET_HOST_SCREEN_OFF -> {
+                val targetOff = intent.getBooleanExtra(EXTRA_SCREEN_OFF_TARGET, false)
+                setHostPhysicalScreenOff(targetOff = targetOff, reason = "local_ui_action")
+                return START_STICKY
+            }
             else -> {
                 if (!_hostState.value.isRunning) {
                     stopSelf()
@@ -370,6 +429,10 @@ class AndroidHostService : Service(), NativeCallbackListener {
         runCatching {
             val dm = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
             dm?.unregisterDisplayListener(displayListener)
+        }
+        if (screenReceiverRegistered) {
+            screenReceiverRegistered = false
+            runCatching { unregisterReceiver(physicalPowerKeyReceiver) }
         }
         teardownInternal()
         serviceScope.cancel()
@@ -633,7 +696,18 @@ class AndroidHostService : Service(), NativeCallbackListener {
                     isContinuous = isContinuous
                 )
             },
+            onScreenPowerChanged = { active, ok ->
+                isScreenOffActive = active
+                reconcileScreenOffWakeLock(active)
+                _hostState.update { it.copy(isScreenOffActive = active) }
+                updateOngoingNotification()
+                pushHostScreenPowerStateToClient(if (!ok && !active) "failed" else "")
+            },
             onDisconnected = {
+                isScreenOffActive = false
+                reconcileScreenOffWakeLock(false)
+                _hostState.update { it.copy(isScreenOffActive = false) }
+                pushHostScreenPowerStateToClient()
                 if (activeHostMode == AndroidHostMode.ENHANCED_MULTI_WINDOW && _hostState.value.isRunning) {
                     emitHostLog(L10n.t("hsvc.log_priv_disc"))
                     WirelessAdbActivator.refreshStatusAsync(applicationContext)
@@ -657,6 +731,9 @@ class AndroidHostService : Service(), NativeCallbackListener {
                 connectedClientName = "",
                 linkBadge = "",
                 qualityBadge = initialQualityBadge,
+                isPhysicalLanSession = false,
+                allowLanScreenOff = allowLanScreenOffPref,
+                isScreenOffActive = false,
                 isStreamingScreen = false,
                 openWindowCount = 0,
                 encodedFrames = 0L,
@@ -709,11 +786,14 @@ class AndroidHostService : Service(), NativeCallbackListener {
                 clientQuality = null
                 congestionLevel = 0
                 currentLinkMode = "lan"
+                currentPhysicalLan = false
                 currentRttMs = 0
                 val initialQualityBadge = computeEffectiveStreamParams().qualityBadge
                 _hostState.update {
                     it.copy(
                         connectedClientName = remoteName,
+                        isPhysicalLanSession = false,
+                        allowLanScreenOff = allowLanScreenOffPref,
                         qualityBadge = initialQualityBadge,
                         lastError = ""
                     )
@@ -722,18 +802,22 @@ class AndroidHostService : Service(), NativeCallbackListener {
                 updateOngoingNotification()
                 serviceScope.launch {
                     pushInstalledAppsToClient(force = true)
+                    pushHostScreenPowerStateToClient()
                     refreshHostIdentityTicketDelayed()
                 }
             }
             msg.contains("disconnected") -> {
                 clientQuality = null
                 congestionLevel = 0
+                currentPhysicalLan = false
                 mainHandler.removeCallbacks(congestionDecayRunnable)
                 stopActiveMediaStreams()
                 _hostState.update {
                     it.copy(
                         connectedClientName = "",
                         linkBadge = "",
+                        isPhysicalLanSession = false,
+                        isScreenOffActive = false,
                         isStreamingScreen = false,
                         openWindowCount = 0,
                         audioCaptureActive = false
@@ -796,11 +880,27 @@ class AndroidHostService : Service(), NativeCallbackListener {
             is ControlEvent.LinkQuality -> {
                 currentLinkMode = evt.linkMode
                 currentRttMs = evt.rttMs
+                currentPhysicalLan = evt.physicalLan
+                val verifiedLan = isVerifiedPhysicalLanSession()
                 val badge = formatHostLinkBadge(evt.linkMode, evt.rttMs)
-                _hostState.update { it.copy(linkBadge = badge) }
+                _hostState.update {
+                    it.copy(
+                        linkBadge = badge,
+                        isPhysicalLanSession = verifiedLan,
+                        allowLanScreenOff = allowLanScreenOffPref
+                    )
+                }
+                if (!verifiedLan && isScreenOffActive) {
+                    setHostPhysicalScreenOff(targetOff = false, reason = "link_no_longer_lan")
+                } else {
+                    pushHostScreenPowerStateToClient()
+                }
                 serviceScope.launch(Dispatchers.IO) {
                     applyEffectiveStreamParams("link_quality")
                 }
+            }
+            is ControlEvent.HostScreenPowerReq -> {
+                setHostPhysicalScreenOff(targetOff = evt.screenOff, reason = "client_req")
             }
             is ControlEvent.StreamQuality -> {
                 clientQuality = evt
@@ -1310,6 +1410,11 @@ class AndroidHostService : Service(), NativeCallbackListener {
 
     private fun stopActiveMediaStreams() {
         activeWindowId = 0
+        if (isScreenOffActive) {
+            runCatching { privClient?.setPhysicalScreenOff(false) }
+            isScreenOffActive = false
+        }
+        reconcileScreenOffWakeLock(false)
         runCatching { privClient?.closeAllWindows() }
         synchronized(streamLock) {
             runCatching { virtualDisplay?.surface = null }
@@ -1359,7 +1464,8 @@ class AndroidHostService : Service(), NativeCallbackListener {
                 hostMode = WirelessAdbActivator.loadPreferredMode(applicationContext),
                 pin = loadSavedHostPinPref(),
                 coordStatus = L10n.t("hsvc.coord_off"),
-                qualityBadge = L10n.t("quality.auto")
+                qualityBadge = L10n.t("quality.auto"),
+                allowLanScreenOff = allowLanScreenOffPref
             )
         }
     }
@@ -1584,6 +1690,121 @@ class AndroidHostService : Service(), NativeCallbackListener {
             .apply()
     }
 
+    private fun loadAllowLanScreenOffPref(): Boolean {
+        val prefs = getSharedPreferences("openuu_host_prefs", Context.MODE_PRIVATE)
+        return prefs.getBoolean("allow_lan_screen_off", false)
+    }
+
+    private fun saveAllowLanScreenOffPref(allowed: Boolean) {
+        getSharedPreferences("openuu_host_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("allow_lan_screen_off", allowed)
+            .apply()
+    }
+
+    private fun isActiveNetworkVpn(): Boolean {
+        return runCatching {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+            val active = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(active) ?: return false
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        }.getOrDefault(false)
+    }
+
+    private fun isVerifiedPhysicalLanSession(): Boolean {
+        return currentPhysicalLan && currentLinkMode == "lan" && !isActiveNetworkVpn()
+    }
+
+    private fun reconcileScreenOffWakeLock(keepCpuAwake: Boolean) {
+        synchronized(streamLock) {
+            if (keepCpuAwake) {
+                if (cpuWakeLock?.isHeld != true) {
+                    val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+                    val wl = pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "openuu:lan_screen_off")
+                    wl?.setReferenceCounted(false)
+                    runCatching { wl?.acquire(4 * 60 * 60 * 1000L) }
+                    cpuWakeLock = wl
+                }
+            } else {
+                runCatching {
+                    if (cpuWakeLock?.isHeld == true) {
+                        cpuWakeLock?.release()
+                    }
+                }
+                cpuWakeLock = null
+            }
+        }
+    }
+
+    private fun setHostPhysicalScreenOff(targetOff: Boolean, reason: String) {
+        val supported = activeHostMode == AndroidHostMode.ENHANCED_MULTI_WINDOW
+        val verifiedLan = isVerifiedPhysicalLanSession()
+        if (!targetOff) {
+            val sent = runCatching { privClient?.setPhysicalScreenOff(false) ?: false }.getOrDefault(false)
+            isScreenOffActive = false
+            reconcileScreenOffWakeLock(false)
+            _hostState.update {
+                it.copy(
+                    isPhysicalLanSession = verifiedLan,
+                    allowLanScreenOff = allowLanScreenOffPref,
+                    isScreenOffActive = false
+                )
+            }
+            updateOngoingNotification()
+            if (sent) {
+                emitHostLog(L10n.t("hsvc.log_screen_restored", reason))
+            }
+            pushHostScreenPowerStateToClient("ok")
+            return
+        }
+
+        if (!supported) {
+            pushHostScreenPowerStateToClient("unsupported")
+            return
+        }
+        if (!allowLanScreenOffPref) {
+            emitHostLog(L10n.t("hsvc.log_screen_off_denied_pref"))
+            pushHostScreenPowerStateToClient("disabled_on_host")
+            return
+        }
+        if (!verifiedLan || _hostState.value.connectedClientName.isBlank()) {
+            emitHostLog(L10n.t("hsvc.log_screen_off_denied_lan"))
+            pushHostScreenPowerStateToClient("lan_only")
+            return
+        }
+
+        val client = ensureConnectedPrivClient()
+        if (client == null || !client.setPhysicalScreenOff(true)) {
+            pushHostScreenPowerStateToClient("failed")
+            return
+        }
+        reconcileScreenOffWakeLock(true)
+        emitHostLog(L10n.t("hsvc.log_screen_off_on", reason))
+    }
+
+    private fun pushHostScreenPowerStateToClient(overrideHint: String = "") {
+        val handle = hostRuntimeHandle
+        if (handle == 0L || _hostState.value.connectedClientName.isBlank()) return
+        val supported = activeHostMode == AndroidHostMode.ENHANCED_MULTI_WINDOW
+        val verifiedLan = isVerifiedPhysicalLanSession()
+        val hint = overrideHint.ifBlank {
+            when {
+                !supported -> "unsupported"
+                !verifiedLan -> "lan_only"
+                !allowLanScreenOffPref -> "disabled_on_host"
+                else -> "ok"
+            }
+        }
+        OpenUUNativeBridge.nativeSendHostScreenPowerState(
+            handle = handle,
+            supported = supported,
+            allowedByHost = allowLanScreenOffPref,
+            physicalLan = verifiedLan,
+            screenOffActive = isScreenOffActive,
+            statusHint = hint
+        )
+    }
+
     private fun sha256Hex(bytes: ByteArray): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
         return digest.joinToString("") { "%02x".format(it) }
@@ -1676,13 +1897,28 @@ class AndroidHostService : Service(), NativeCallbackListener {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(L10n.t("hsvc.notif_title"))
             .setContentText(body)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(openIntent)
+
+        if (st.isScreenOffActive) {
+            val wakeIntent = PendingIntent.getService(
+                this,
+                3,
+                Intent(this, AndroidHostService::class.java).apply {
+                    action = ACTION_SET_HOST_SCREEN_OFF
+                    putExtra(EXTRA_SCREEN_OFF_TARGET, false)
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(0, L10n.t("host.wake_screen"), wakeIntent)
+        }
+
+        return builder
             .addAction(0, L10n.t("host.stop"), stopIntent)
             .build()
     }

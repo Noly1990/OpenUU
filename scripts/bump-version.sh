@@ -69,9 +69,18 @@ def replace_in(rel_path: str, replacements: list[tuple[str, str]]) -> None:
         p.write_text(txt, encoding="utf-8")
         print(f"    updated {rel_path}")
 
-# 1. Cargo workspace
+# 1. Cargo workspace & standalone Linux workspace
 replace_in("Cargo.toml", [
     (r'(^\[workspace\.package\][\s\S]*?^version\s*=\s*")[0-9]+\.[0-9]+\.[0-9]+(")', rf'\g<1>{ver}\2'),
+])
+replace_in("crates/openuu-linux/Cargo.toml", [
+    (r'(^name\s*=\s*"openuu-linux"\s*^version\s*=\s*")[0-9]+\.[0-9]+\.[0-9]+(")', rf'\g<1>{ver}\2'),
+])
+replace_in("crates/openuu-linux/src/bridge.rs", [
+    (r'(pub\s+const\s+PRERELEASE_TAG:\s*&\'static\s+str\s*=\s*")[^"]*(";)', rf'\g<1>{pre_tag}\2'),
+])
+replace_in("scripts/build-linux.sh", [
+    (r'^APP_VERSION="\$\(tr -d \x27\[:space:\]\x27 < "\$ROOT_DIR/VERSION" 2>/dev/null \|\| echo "[^"]*"\)"', f'APP_VERSION="$(tr -d \'[:space:]\' < "$ROOT_DIR/VERSION" 2>/dev/null || echo "{ver}")"'),
 ])
 
 # 2. macOS script & AppUpdater fallback
@@ -136,15 +145,16 @@ replace_in("apps/ios/generate_xcodeproj.py", [
     (r'(MARKETING_VERSION\s*=\s*)[0-9]+\.[0-9]+\.[0-9]+(;)', rf'\g<1>{ver}\2'),
 ])
 
-# 6. Cloudflare Worker Landing Page fallback version & download links
-replace_in("deploy/cloudflare-worker/public/index.html", [
-    (r'(<b data-ver>)v[0-9]+\.[0-9]+\.[0-9]+(</b>)', rf'\g<1>v{ver}\2'),
-    (r'(<span data-ver>)v[0-9]+\.[0-9]+\.[0-9]+(</span>)', rf'\g<1>v{ver}\2'),
-    (r'releases/download/v[0-9]+\.[0-9]+\.[0-9]+/OpenUU-v[0-9]+\.[0-9]+\.[0-9]+-', f'releases/download/v{ver}/OpenUU-v{ver}-'),
-])
-replace_in("deploy/cloudflare-worker/public/app.js", [
-    (r'Fallback to v[0-9]+\.[0-9]+\.[0-9]+ built-in URLs', f'Fallback to v{ver} built-in URLs'),
-])
+# 6. Cloudflare Worker Landing Page fallback version & download links (Stable releases only)
+if not pre_tag:
+    replace_in("deploy/cloudflare-worker/public/index.html", [
+        (r'(<b data-ver>)v[0-9]+\.[0-9]+\.[0-9]+(</b>)', rf'\g<1>v{ver}\2'),
+        (r'(<span data-ver>)v[0-9]+\.[0-9]+\.[0-9]+(</span>)', rf'\g<1>v{ver}\2'),
+        (r'releases/download/v[0-9]+\.[0-9]+\.[0-9]+/OpenUU-v[0-9]+\.[0-9]+\.[0-9]+-', f'releases/download/v{ver}/OpenUU-v{ver}-'),
+    ])
+    replace_in("deploy/cloudflare-worker/public/app.js", [
+        (r'Fallback to v[0-9]+\.[0-9]+\.[0-9]+ built-in URLs', f'Fallback to v{ver} built-in URLs'),
+    ])
 replace_in("deploy/cloudflare-worker/src/index.js", [
     (r'OpenUU-Coord-Worker/[0-9]+\.[0-9]+\.[0-9]+', f'OpenUU-Coord-Worker/{ver}'),
 ])

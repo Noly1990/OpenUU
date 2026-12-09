@@ -627,6 +627,9 @@ public sealed class AppState : ObservableBase, IDisposable
     }
 
     public int ConnectedHostCount => _sessions.Values.Count(s => s.IsConnected);
+    public int OnlineDeviceCount => DeviceBook.Devices.Count(d =>
+        DeviceBook.GetPresence(d.Id).IsOnline() ||
+        (_sessions.TryGetValue(d.Id, out var s) && s.IsConnected));
     public int TotalOpenRemoteWindows => _sessions.Values.Sum(s => s.OpenWindowCount);
     public bool IsAnyActive => IsHostRunning || ConnectedHostCount > 0;
     public string SidebarSummaryText => L10n.F("sidebar.summary", ConnectedHostCount, TotalOpenRemoteWindows);

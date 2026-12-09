@@ -60,6 +60,10 @@ final class ProxyWindowController: NSWindowController, NSWindowDelegate {
         get { interactiveView.onSelectQualityMode }
         set { interactiveView.onSelectQualityMode = newValue }
     }
+    var onRequestHostScreenOff: ((Bool) -> Void)? {
+        get { interactiveView.onRequestHostScreenOff }
+        set { interactiveView.onRequestHostScreenOff = newValue }
+    }
     var onBeforePasteShortcut: (() -> Void)? {
         get { interactiveView.onBeforePasteShortcut }
         set { interactiveView.onBeforePasteShortcut = newValue }
@@ -79,6 +83,7 @@ final class ProxyWindowController: NSWindowController, NSWindowDelegate {
     private var currentAudioMuted = false
     private var currentQualityMode: StreamQualityMode = .auto
     private var currentRemoteHostOS: String = ""
+    private var currentHostScreenPower = HostScreenPowerSnapshot()
     private var isClosingProgrammatically = false
     private var isLiveResizing = false
     private var isApplyingProgrammaticFrame = false
@@ -181,6 +186,7 @@ final class ProxyWindowController: NSWindowController, NSWindowDelegate {
             barView.setQualityMode(currentQualityMode)
             barView.setFullDesktopMode(currentWindowID == MultiWindowCaptureManager.fullDesktopWindowID)
             barView.setRemoteHostOS(currentRemoteHostOS)
+            barView.setHostScreenPower(currentHostScreenPower)
             barView.setSystemShortcutCapture(
                 enabled: isSystemShortcutCaptureEnabled,
                 active: systemShortcutTap?.isRunning == true,
@@ -201,6 +207,9 @@ final class ProxyWindowController: NSWindowController, NSWindowDelegate {
             }
             barView.onSelectQualityMode = { [weak self] mode in
                 self?.onSelectQualityMode?(mode)
+            }
+            barView.onRequestHostScreenOff = { [weak self] screenOff in
+                self?.onRequestHostScreenOff?(screenOff)
             }
             barView.onToggleDockClicked = { [weak self] in
                 self?.setTitlebarDetached(false)
@@ -658,6 +667,12 @@ final class ProxyWindowController: NSWindowController, NSWindowDelegate {
         detachedBarView?.setRemoteHostOS(normalized)
     }
 
+    func setHostScreenPower(_ state: HostScreenPowerSnapshot) {
+        currentHostScreenPower = state
+        interactiveView.setHostScreenPower(state)
+        detachedBarView?.setHostScreenPower(state)
+    }
+
     private func sendWindowsQuickKey(_ action: WindowsQuickKeyAction) {
         let winID = currentWindowID
         guard winID != 0 else { return }
@@ -715,6 +730,7 @@ final class ProxyInteractiveView: NSView, @preconcurrency NSTextInputClient, NSD
     var onBeforePasteShortcut: (() -> Void)?
     var onToggleAudioMute: (() -> Void)?
     var onSelectQualityMode: ((StreamQualityMode) -> Void)?
+    var onRequestHostScreenOff: ((Bool) -> Void)?
     var onToggleDockBar: (() -> Void)?
     var onToggleShortcutCapture: (() -> Void)?
     var onSendWindowsQuickKey: ((WindowsQuickKeyAction) -> Void)?
@@ -815,6 +831,9 @@ final class ProxyInteractiveView: NSView, @preconcurrency NSTextInputClient, NSD
         hoverBar.onSelectQualityMode = { [weak self] mode in
             self?.onSelectQualityMode?(mode)
         }
+        hoverBar.onRequestHostScreenOff = { [weak self] screenOff in
+            self?.onRequestHostScreenOff?(screenOff)
+        }
         hoverBar.onToggleDockClicked = { [weak self] in
             self?.onToggleDockBar?()
         }
@@ -841,6 +860,10 @@ final class ProxyInteractiveView: NSView, @preconcurrency NSTextInputClient, NSD
 
     func setRemoteHostOS(_ os: String) {
         hoverBar.setRemoteHostOS(os)
+    }
+
+    func setHostScreenPower(_ state: HostScreenPowerSnapshot) {
+        hoverBar.setHostScreenPower(state)
     }
 
     func setSystemShortcutCapture(enabled: Bool, active: Bool, needsPermission: Bool) {
@@ -1435,6 +1458,7 @@ private final class HoverTitlebarView: NSVisualEffectView {
     private let shortcutCaptureButton = NSButton()
     private let dockToggleButton = NSButton()
     private let qualityButton = NSButton()
+    private let hostScreenButton = NSButton()
     private let muteButton = NSButton()
     private let closeButton = NSButton()
     weak var dragTargetWindow: NSWindow?
@@ -1442,6 +1466,7 @@ private final class HoverTitlebarView: NSVisualEffectView {
     var onCloseRemoteClicked: (() -> Void)?
     var onMuteClicked: (() -> Void)?
     var onSelectQualityMode: ((StreamQualityMode) -> Void)?
+    var onRequestHostScreenOff: ((Bool) -> Void)?
     var onToggleDockClicked: (() -> Void)?
     var onToggleShortcutCaptureClicked: (() -> Void)?
     var onSendWindowsQuickKey: ((WindowsQuickKeyAction) -> Void)?
@@ -1525,6 +1550,17 @@ private final class HoverTitlebarView: NSVisualEffectView {
         qualityButton.action = #selector(handleQualityMenu)
         addSubview(qualityButton)
 
+        hostScreenButton.bezelStyle = .inline
+        hostScreenButton.isBordered = false
+        hostScreenButton.title = ""
+        hostScreenButton.imagePosition = .imageOnly
+        hostScreenButton.contentTintColor = .secondaryLabelColor
+        hostScreenButton.refusesFirstResponder = true
+        hostScreenButton.isHidden = true
+        hostScreenButton.target = self
+        hostScreenButton.action = #selector(handleHostScreenClicked)
+        addSubview(hostScreenButton)
+
         muteButton.bezelStyle = .inline
         muteButton.isBordered = false
         muteButton.title = ""
@@ -1552,6 +1588,7 @@ private final class HoverTitlebarView: NSVisualEffectView {
     private var currentQualityMode: StreamQualityMode = .auto
     private var currentIsDesktop = false
     private var currentRemoteHostOS = ""
+    private var currentHostScreenPower = HostScreenPowerSnapshot()
     private var currentDetached = false
     private var currentShortcutEnabled = true
     private var currentShortcutActive = false
@@ -1569,6 +1606,7 @@ private final class HoverTitlebarView: NSVisualEffectView {
         setDetached(currentDetached)
         setAudioMuted(currentMuted)
         setQualityMode(currentQualityMode)
+        setHostScreenPower(currentHostScreenPower)
         setFullDesktopMode(currentIsDesktop)
         setSystemShortcutCapture(enabled: currentShortcutEnabled, active: currentShortcutActive, needsPermission: currentShortcutNeedsPerm)
     }
@@ -1638,7 +1676,54 @@ private final class HoverTitlebarView: NSVisualEffectView {
     func setRemoteHostOS(_ os: String) {
         currentRemoteHostOS = os
         windowsKeysButton.isHidden = !(currentIsDesktop && currentRemoteHostOS == "windows")
+        updateHostScreenButtonVisuals()
         needsLayout = true
+    }
+
+    func setHostScreenPower(_ state: HostScreenPowerSnapshot) {
+        currentHostScreenPower = state
+        updateHostScreenButtonVisuals()
+        needsLayout = true
+    }
+
+    private func updateHostScreenButtonVisuals() {
+        let show = currentRemoteHostOS == "android" && currentHostScreenPower.supported
+        hostScreenButton.isHidden = !show
+        guard show else { return }
+        let cfg = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+        if currentHostScreenPower.screenOffActive {
+            hostScreenButton.image = (
+                NSImage(systemSymbolName: "iphone.slash", accessibilityDescription: L10n.t("proxy.phone_screen_wake_tip"))
+                    ?? NSImage(systemSymbolName: "moon.fill", accessibilityDescription: L10n.t("proxy.phone_screen_wake_tip"))
+            )?.withSymbolConfiguration(cfg)
+            hostScreenButton.contentTintColor = .systemOrange
+            hostScreenButton.alphaValue = 1.0
+            hostScreenButton.toolTip = L10n.t("proxy.phone_screen_wake_tip")
+        } else if !currentHostScreenPower.physicalLan {
+            hostScreenButton.image = (
+                NSImage(systemSymbolName: "iphone.slash", accessibilityDescription: L10n.t("proxy.phone_screen_off_lan_only_tip"))
+                    ?? NSImage(systemSymbolName: "moon", accessibilityDescription: L10n.t("proxy.phone_screen_off_lan_only_tip"))
+            )?.withSymbolConfiguration(cfg)
+            hostScreenButton.contentTintColor = .tertiaryLabelColor
+            hostScreenButton.alphaValue = 0.65
+            hostScreenButton.toolTip = L10n.t("proxy.phone_screen_off_lan_only_tip")
+        } else if !currentHostScreenPower.allowedByHost {
+            hostScreenButton.image = (
+                NSImage(systemSymbolName: "iphone", accessibilityDescription: L10n.t("proxy.phone_screen_off_disabled_host_tip"))
+                    ?? NSImage(systemSymbolName: "moon", accessibilityDescription: L10n.t("proxy.phone_screen_off_disabled_host_tip"))
+            )?.withSymbolConfiguration(cfg)
+            hostScreenButton.contentTintColor = .tertiaryLabelColor
+            hostScreenButton.alphaValue = 0.65
+            hostScreenButton.toolTip = L10n.t("proxy.phone_screen_off_disabled_host_tip")
+        } else {
+            hostScreenButton.image = (
+                NSImage(systemSymbolName: "iphone", accessibilityDescription: L10n.t("proxy.phone_screen_off_tip"))
+                    ?? NSImage(systemSymbolName: "moon", accessibilityDescription: L10n.t("proxy.phone_screen_off_tip"))
+            )?.withSymbolConfiguration(cfg)
+            hostScreenButton.contentTintColor = .secondaryLabelColor
+            hostScreenButton.alphaValue = 1.0
+            hostScreenButton.toolTip = L10n.t("proxy.phone_screen_off_tip")
+        }
     }
 
     func setFullDesktopMode(_ isDesktop: Bool) {
@@ -1667,6 +1752,7 @@ private final class HoverTitlebarView: NSVisualEffectView {
         let shortcutBtnW: CGFloat = shortcutCaptureButton.isHidden ? 0 : 24
         let dockBtnW: CGFloat = 24
         let qualityBtnW: CGFloat = max(56, ceil(qualityButton.fittingSize.width) + 12)
+        let hostScreenBtnW: CGFloat = hostScreenButton.isHidden ? 0 : 24
         let muteBtnW: CGFloat = 24
         let rightBtnW: CGFloat = max(64, ceil(closeButton.fittingSize.width) + 6)
         let btnH: CGFloat = 20
@@ -1677,7 +1763,12 @@ private final class HoverTitlebarView: NSVisualEffectView {
         }
         closeButton.frame = NSRect(x: bounds.width - rightBtnW - 8, y: (bounds.height - btnH) / 2, width: rightBtnW, height: btnH)
         muteButton.frame = NSRect(x: closeButton.frame.minX - muteBtnW - 4, y: (bounds.height - btnH) / 2, width: muteBtnW, height: btnH)
-        qualityButton.frame = NSRect(x: muteButton.frame.minX - qualityBtnW - 4, y: (bounds.height - btnH) / 2, width: qualityBtnW, height: btnH)
+        var leftOfAudioX = muteButton.frame.minX
+        if !hostScreenButton.isHidden {
+            hostScreenButton.frame = NSRect(x: leftOfAudioX - hostScreenBtnW - 2, y: (bounds.height - btnH) / 2, width: hostScreenBtnW, height: btnH)
+            leftOfAudioX = hostScreenButton.frame.minX
+        }
+        qualityButton.frame = NSRect(x: leftOfAudioX - qualityBtnW - 4, y: (bounds.height - btnH) / 2, width: qualityBtnW, height: btnH)
         dockToggleButton.frame = NSRect(x: qualityButton.frame.minX - dockBtnW - 4, y: (bounds.height - btnH) / 2, width: dockBtnW, height: btnH)
         var titleEndX = dockToggleButton.frame.minX - 6
         if !shortcutCaptureButton.isHidden {
@@ -1746,6 +1837,25 @@ private final class HoverTitlebarView: NSVisualEffectView {
         if let mode = StreamQualityMode(rawValue: UInt32(max(0, sender.tag))) {
             onSelectQualityMode?(mode)
         }
+    }
+
+    @objc private func handleHostScreenClicked() {
+        if currentHostScreenPower.screenOffActive {
+            onRequestHostScreenOff?(false)
+            return
+        }
+        if !currentHostScreenPower.physicalLan || !currentHostScreenPower.allowedByHost {
+            let reason = !currentHostScreenPower.physicalLan
+                ? L10n.t("proxy.phone_screen_off_lan_only_tip")
+                : L10n.t("proxy.phone_screen_off_disabled_host_tip")
+            let menu = NSMenu()
+            let item = NSMenuItem(title: reason, action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            menu.addItem(item)
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -4), in: hostScreenButton)
+            return
+        }
+        onRequestHostScreenOff?(true)
     }
 
     @objc private func handleToggleDock() {

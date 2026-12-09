@@ -565,9 +565,23 @@ fn pem_to_der(pem: &str) -> Result<Vec<u8>> {
 fn default_hostname() -> String {
     std::env::var("HOSTNAME")
         .or_else(|_| std::env::var("COMPUTERNAME"))
-        .unwrap_or_else(|_| {
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            if cfg!(target_os = "linux") {
+                std::fs::read_to_string("/etc/hostname")
+                    .ok()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+            } else {
+                None
+            }
+        })
+        .unwrap_or_else(|| {
             if cfg!(target_os = "windows") {
                 "OpenUU-PC".to_string()
+            } else if cfg!(target_os = "linux") {
+                "OpenUU-Linux".to_string()
             } else {
                 "OpenUU-Mac".to_string()
             }

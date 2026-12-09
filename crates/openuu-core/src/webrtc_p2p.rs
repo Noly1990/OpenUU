@@ -206,21 +206,23 @@ impl WebRtcBridgeHandle {
             .lock()
             .ok()
             .and_then(|g| *g);
-        let (mode, remote_addr) = match remote {
+        let (mode, remote_addr, physical_lan) = match remote {
             Some(sa) => {
                 let m = if is_lan_or_private_ip(sa.ip()) {
                     LinkMode::Lan
                 } else {
                     LinkMode::WanDirect
                 };
-                (m, format!("webrtc://{sa}"))
+                let phys = m == LinkMode::Lan && crate::wan::is_verified_physical_lan_peer(sa.ip());
+                (m, format!("webrtc://{sa}"), phys)
             }
-            None => (LinkMode::WanDirect, "webrtc://p2p".to_string()),
+            None => (LinkMode::WanDirect, "webrtc://p2p".to_string(), false),
         };
         Some(LinkTelemetry {
             mode,
             rtt_ms: self.rtt_ms.load(Ordering::Relaxed),
             remote_addr,
+            physical_lan,
         })
     }
 

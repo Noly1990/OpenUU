@@ -1725,7 +1725,7 @@ private struct RemoteAppLauncherView: View {
                                     } else if win.is_fullscreen {
                                         windowStateTag(L10n.t("ws.win_fullscreen"))
                                     } else if !win.location_hint.isEmpty {
-                                        windowStateTag(win.location_hint)
+                                        windowStateTag(L10n.translateCoreMessage(win.location_hint))
                                     }
                                     Spacer(minLength: 2)
                                 }

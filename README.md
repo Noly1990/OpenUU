@@ -126,6 +126,7 @@ Prebuilt packages are on [**GitHub Releases**](https://github.com/onekb/OpenUU/r
 | :--- | :--- | :--- | :--- |
 | **macOS (Apple Silicon)** | Client & Host | `OpenUU-*-macOS-arm64.dmg` | macOS 14.0+; Single-App Window, Full Desktop, Launch at Login & auto-start Host |
 | **Windows (x64)** | Client & Host | `OpenUU-*-Windows-x64-Setup.exe` (installer)<br />`OpenUU-*-Windows-x64.zip` (portable) | Windows 10 / 11 64-bit; optional `SYSTEM` background service for lock-screen unlock & UAC, plus launch-at-startup & auto-start Host in both service and portable modes |
+| **Linux (X11 & Wayland)** | Client & Host | `OpenUU-*-Linux-amd64.deb` / `arm64.deb`<br />`OpenUU-*-Linux-*.tar.gz` | Linux Mint 22.3+ (X11) & Ubuntu 24.04 / 26.04+ (GNOME Wayland); native `XComposite` single-window & full-desktop on X11, `xdg-desktop-portal` + PipeWire + companion GNOME Shell Extension on Wayland |
 | **Android** | Client & Host | `OpenUU-*-Android-arm64.apk` | Android 8.0+ (`arm64-v8a`); host offers Basic (full screen) and Multi-Window (per-app) modes |
 | **iOS / iPadOS** | Client | `OpenUU-*-iOS-unsigned.ipa` | iOS 17.0+; unsigned IPA for sideloading |
 | **Web Browser** | Client | [openuu.1kb.ren/web](https://openuu.1kb.ren/web/)<br />`OpenUU-*-Web-Client.zip` (self-host) | Chrome / Edge / Safari 26+ / Firefox; Chrome / Edge 116+ for PiP and PWA. The host must run OpenUU. |
@@ -238,6 +239,7 @@ The transport and protocol core is shared Rust (`openuu-core`); each platform ha
 - **All platforms**: Rust toolchain (`rustup` / `cargo`)
 - **macOS / iOS**: Xcode 15+ (Swift toolchain and iOS SDK)
 - **Windows**: .NET 8 SDK (`x64`); optional [Inno Setup 6](https://jrsoftware.org/isinfo.php) to produce `Setup.exe` (skipped if not installed)
+- **Linux**: GTK 4 & Libadwaita (`libgtk-4-dev`, `libadwaita-1-dev`), GStreamer 1.0 (`libgstreamer1.0-dev`, `libgstreamer-plugins-base1.0-dev`), PipeWire / PulseAudio (`libpulse-dev`), and X11 dev headers (`libx11-dev`, `libxcomposite-dev`, `libxdamage-dev`, `libxtst-dev`, `libxrandr-dev`)
 - **Android**: JDK 21, Android SDK and NDK (`ANDROID_HOME`)
 - **Web Client**: `rustup target add wasm32-unknown-unknown`, `wasm-bindgen-cli`, optional `wasm-opt` (`binaryen`)
 
@@ -255,6 +257,13 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1
 .\build\OpenUU-Windows\OpenUU.exe
 # Installer (requires Inno Setup 6): .\build\OpenUU-Windows-x64-Setup.exe
 # Portable:                          .\build\OpenUU-Windows-x64.zip
+```
+
+**Linux Client & Host (X11 & Wayland)**
+```bash
+./scripts/build-linux.sh
+# Output: ./build/linux/OpenUU-v*-Linux-amd64.deb (or arm64.deb) and portable .tar.gz
+# Headless X11 + Wayland E2E verification: ./scripts/verify-linux-e2e.sh
 ```
 
 **Android Client & Host**
@@ -279,6 +288,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1
 
 ### Repository Layout
 - `crates/openuu-core`: cross-platform Rust core (multi-path racing transport, TLS 1.3 + Ed25519 auth, pure-Rust `str0m` WebRTC P2P host upgrade)
+- `crates/openuu-linux`: native Linux (X11 & Wayland) GTK4 + GStreamer client and host (`XComposite`, `xdg-desktop-portal`, PipeWire, plus `apps/linux/gnome-extension` for GNOME Wayland single-window mode)
 - `crates/openuu-web`: WebAssembly (`wasm32-unknown-unknown`) client core (`iroh`, `rustls-rustcrypto`, RFC 9001 QUIC crypto, Protobuf codec)
 - `crates/openuu-coord`: 9-digit device-code signaling server
 - `crates/openuu-cli`: CLI for connectivity testing and debugging

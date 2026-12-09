@@ -206,20 +206,32 @@ struct GeneralSettingsView: View {
                             Spacer()
                         }
 
-                        HStack {
-                            Text(L10n.t("settings.capture_scheme"))
-                                .frame(width: 128, alignment: .leading)
-                            Picker("", selection: $state.captureScheme) {
-                                ForEach(AppState.CaptureScheme.allCases) { scheme in
-                                    Text(scheme.label).tag(scheme)
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(L10n.t("settings.capture_scheme"))
+                                    .frame(width: 128, alignment: .leading)
+                                Picker("", selection: $state.captureScheme) {
+                                    ForEach(AppState.CaptureScheme.allCases) { scheme in
+                                        Text(scheme.label).tag(scheme)
+                                    }
+                                }
+                                .labelsHidden()
+                                if state.effectiveUseVirtualDisplay {
+                                    Button(L10n.t("settings.return_main_display")) {
+                                        state.returnWindowsToMainDisplay()
+                                    }
+                                    .controlSize(.small)
                                 }
                             }
-                            .labelsHidden()
                             if state.captureScheme == .virtualDisplay {
-                                Button(L10n.t("settings.return_main_display")) {
-                                    state.returnWindowsToMainDisplay()
-                                }
-                                .controlSize(.small)
+                                Text(
+                                    state.isVirtualDisplayFallbackForWan
+                                        ? L10n.t("settings.scheme_virtual_wan_fallback_hint")
+                                        : L10n.t("settings.scheme_virtual_lan_only_hint")
+                                )
+                                .font(.system(size: 11))
+                                .foregroundStyle(state.isVirtualDisplayFallbackForWan ? Color.orange : Color.secondary)
+                                .padding(.leading, 132)
                             }
                         }
 

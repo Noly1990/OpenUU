@@ -126,6 +126,7 @@ macOS 与 Windows 客户端既是控制端也是被控端，支持 10 种语言�
 | :--- | :--- | :--- | :--- |
 | **macOS (Apple Silicon)** | 控制端 & 被控端 | `OpenUU-*-macOS-arm64.dmg` | macOS 14.0+；支持窗口独立远程、整屏桌面、开机自启与启动后自动开启被控 |
 | **Windows (64 位)** | 控制端 & 被控端 | `OpenUU-*-Windows-x64-Setup.exe`（安装版）<br />`OpenUU-*-Windows-x64.zip`（便携版） | Windows 10 / 11 64 位；可选安装 `SYSTEM` 后台服务（锁屏解锁、UAC 控制），服务与便携模式均支持开机自启与启动后自动开启被控 |
+| **Linux (X11 & Wayland)** | 控制端 & 被控端 | `OpenUU-*-Linux-amd64.deb` / `arm64.deb`<br />`OpenUU-*-Linux-*.tar.gz` | Linux Mint 22.3+（X11）与 Ubuntu 24.04 / 26.04+（GNOME Wayland）；X11 原生支持 `XComposite` 单窗与整屏，Wayland 支持标准 `xdg-desktop-portal` 整屏及配套 GNOME 单窗增强扩展 |
 | **Android** | 控制端 & 被控端 | `OpenUU-*-Android-arm64.apk` | Android 8.0+（`arm64-v8a`）；被控端提供基础（整屏）与多窗口（按应用）两种模式 |
 | **iOS / iPadOS** | 控制端 | `OpenUU-*-iOS-unsigned.ipa` | iOS 17.0+；未签名 IPA，需自签安装 |
 | **Web 浏览器** | 控制端 | [openuu.1kb.ren/web](https://openuu.1kb.ren/web/)<br />`OpenUU-*-Web-Client.zip`（自托管包） | Chrome / Edge / Safari 26+ / Firefox；画中画与 PWA 需 Chrome / Edge 116+。被控设备需安装 OpenUU。 |
@@ -238,6 +239,7 @@ OpenUU 默认使用公共节点，开箱即可跨公网连接，不需要先准�
 - **所有平台**：Rust 工具链（`rustup` / `cargo`）
 - **macOS / iOS**：Xcode 15+（Swift 工具链与 iOS SDK）
 - **Windows**：.NET 8 SDK（`x64`）；可选安装 [Inno Setup 6](https://jrsoftware.org/isinfo.php) 以生成 `Setup.exe`（未安装时自动跳过）
+- **Linux**：GTK 4 与 Libadwaita（`libgtk-4-dev`、`libadwaita-1-dev`）、GStreamer 1.0（`libgstreamer1.0-dev`、`libgstreamer-plugins-base1.0-dev`）、PipeWire / PulseAudio（`libpulse-dev`）及 X11 开发头文件（`libx11-dev`、`libxcomposite-dev`、`libxdamage-dev`、`libxtst-dev`、`libxrandr-dev`）
 - **Android**：JDK 21、Android SDK 与 NDK（`ANDROID_HOME`）
 - **网页客户端**：`rustup target add wasm32-unknown-unknown`、`wasm-bindgen-cli`，可选 `wasm-opt`（`binaryen`）
 
@@ -255,6 +257,13 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1
 .\build\OpenUU-Windows\OpenUU.exe
 # 安装程序（需 Inno Setup 6）：.\build\OpenUU-Windows-x64-Setup.exe
 # 便携版压缩包：               .\build\OpenUU-Windows-x64.zip
+```
+
+**Linux 控制端 & 被控端（X11 & Wayland）**
+```bash
+./scripts/build-linux.sh
+# 产物：./build/linux/OpenUU-v*-Linux-amd64.deb（或 arm64.deb）及便携版 .tar.gz
+# 无头 X11 + Wayland 端到端自动化验证：./scripts/verify-linux-e2e.sh
 ```
 
 **Android 控制端 & 被控端**
@@ -279,6 +288,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build-windows.ps1
 
 ### 仓库结构
 - `crates/openuu-core`：Rust 跨平台核心（多路竞速传输、TLS 1.3 + Ed25519 鉴权、纯 Rust `str0m` WebRTC P2P 被控端直连升级）
+- `crates/openuu-linux`：Linux（X11 & Wayland）原生 GTK4 + GStreamer 控制端与被控端（`XComposite`、`xdg-desktop-portal`、PipeWire，以及 `apps/linux/gnome-extension` GNOME Wayland 单窗扩展）
 - `crates/openuu-web`：WebAssembly（`wasm32-unknown-unknown`）网页端内核（`iroh`、`rustls-rustcrypto`、RFC 9001 QUIC 加密、Protobuf 编解码）
 - `crates/openuu-coord`：9 位设备码信令服务
 - `crates/openuu-cli`：连通性测试与调试命令行工具

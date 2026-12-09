@@ -23,8 +23,8 @@ use crate::protocol::{
     AUDIO_FLAG_CONFIG, AUDIO_HEADER_LEN, MAX_CONTROL_FRAME_LEN, PROTOCOL_VERSION, VIDEO_HEADER_LEN,
 };
 use crate::wan::{
-    inspect_iroh_connection, is_lan_or_private_ip, LinkMode, LinkTelemetry, PinRateLimiter,
-    ALPN_OPENUU,
+    inspect_iroh_connection, is_lan_or_private_ip, is_verified_physical_lan_peer, LinkMode,
+    LinkTelemetry, PinRateLimiter, ALPN_OPENUU,
 };
 use crate::webrtc_p2p::{
     accept_browser_webrtc_offer, WebRtcBridgeHandle, DC_KIND_AUDIO, DC_KIND_VIDEO,
@@ -123,8 +123,8 @@ fn lan_transport_config() -> Arc<TransportConfig> {
 /// WAN / Public IPv6 / DDNS QUIC profile: avoids 2 MiB initial burst that causes ISP router Bufferbloat.
 fn wan_transport_config() -> Arc<TransportConfig> {
     let mut cfg = TransportConfig::default();
-    cfg.keep_alive_interval(Some(Duration::from_secs(4)));
-    cfg.max_idle_timeout(Some(Duration::from_secs(20).try_into().unwrap()));
+    cfg.keep_alive_interval(Some(Duration::from_secs(3)));
+    cfg.max_idle_timeout(Some(Duration::from_secs(12).try_into().unwrap()));
     cfg.stream_receive_window(VarInt::from_u32(8 * 1024 * 1024));
     cfg.receive_window(VarInt::from_u32(16 * 1024 * 1024));
     cfg.send_window(16 * 1024 * 1024);
@@ -211,11 +211,13 @@ impl SessionBackend {
                 } else {
                     LinkMode::WanDirect
                 };
+                let physical_lan = mode == LinkMode::Lan && is_verified_physical_lan_peer(addr.ip());
                 let rtt_ms = c.rtt().as_millis().min(9999) as u32;
                 LinkTelemetry {
                     mode,
                     rtt_ms,
                     remote_addr: addr.to_string(),
+                    physical_lan,
                 }
             }
             Self::Iroh(c) => inspect_iroh_connection(c),
@@ -1923,6 +1925,7 @@ fn spawn_session_loops(
 
     // Control stream writer (routes normal control envelopes over WebRTC P2P when open; keeps signaling & fallback on QUIC)
     let bridge_for_ctrl_tx = Arc::clone(&webrtc_bridge);
+    let backend_for_ctrl_tx = backend.clone();
     tokio::spawn(async move {
         while let Some((framed, force_quic)) = ctrl_in_rx.recv().await {
             if !force_quic && framed.len() > 4 {
@@ -1939,6 +1942,7 @@ fn spawn_session_loops(
                 }
             }
             if control_tx.write_all(&framed).await.is_err() {
+                backend_for_ctrl_tx.close(0, b"control stream write failed");
                 break;
             }
         }
@@ -2169,6 +2173,7 @@ fn spawn_session_loops(
     let diag_waiters_for_rx = Arc::clone(&diag_waiters);
     let bridge_for_ctrl_rx = Arc::clone(&webrtc_bridge);
     let hold_for_ctrl_rx = Arc::clone(&webrtc_hold_until);
+    let backend_for_ctrl_rx = backend.clone();
     let pending_ice_buf: Arc<std::sync::Mutex<Vec<String>>> =
         Arc::new(std::sync::Mutex::new(Vec::new()));
     tokio::spawn(async move {
@@ -2330,12 +2335,14 @@ fn spawn_session_loops(
                 }
             }
         }
-        // Tear down WebRTC bridge immediately when control stream closes
+        // Tear down WebRTC bridge and underlying QUIC/Iroh session immediately when control stream closes
+        // so `accept_uni()` exits, drops `ctrl_out_tx_blob`, and unblocks disconnect notifications.
         if let Ok(mut g) = bridge_for_ctrl_rx.write() {
             if let Some(h) = g.take() {
                 h.shutdown();
             }
         }
+        backend_for_ctrl_rx.close(0, b"control stream closed");
     });
 
     // Unidirectional streams acceptor (Video / Audio / Blob)

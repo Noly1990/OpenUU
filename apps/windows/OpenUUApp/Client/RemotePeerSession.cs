@@ -164,6 +164,7 @@ public sealed class RemotePeerSession : ObservableBase, IDisposable
 
     private bool _remoteIsMacOs = true;
     private string _remoteHostOs = "";
+    private HostScreenPowerSnapshot _hostScreenPower = new();
     private bool _mapCtrlToMacCommandPref = true;
     public bool MapCtrlToMacCommandPref
     {
@@ -419,6 +420,24 @@ public sealed class RemotePeerSession : ObservableBase, IDisposable
                         VideoRouter.SetWanJitterMode(tier != StreamNetworkTier.Lan);
                         LinkBadge = rtt > 0 ? $"{tier.GetLabel()} · {rtt}ms" : tier.GetLabel();
                         OnStateMutated?.Invoke();
+                        break;
+                    }
+                    case "host_screen_power_state":
+                    {
+                        var snap = new HostScreenPowerSnapshot(
+                            Supported: evt.Supported ?? false,
+                            AllowedByHost: evt.AllowedByHost ?? false,
+                            PhysicalLan: evt.PhysicalLan ?? false,
+                            ScreenOffActive: evt.ScreenOffActive ?? false,
+                            StatusHint: evt.StatusHint ?? ""
+                        );
+                        if (_hostScreenPower != snap)
+                        {
+                            _hostScreenPower = snap;
+                            foreach (var win in _proxyWindows.Values)
+                                win.SetHostScreenPower(_hostScreenPower);
+                            OnStateMutated?.Invoke();
+                        }
                         break;
                     }
                     case "cursor":
@@ -832,8 +851,10 @@ public sealed class RemotePeerSession : ObservableBase, IDisposable
         pw.SetAudioMuted(_isAudioMuted);
         pw.SetQualityMode(QualityMode);
         pw.SetRemoteHostOs(_remoteHostOs);
+        pw.SetHostScreenPower(_hostScreenPower);
         pw.OnToggleAudioMute = () => IsAudioMuted = !IsAudioMuted;
         pw.OnSelectQualityMode = mode => ApplyStreamQuality(mode, PreferHevc);
+        pw.OnRequestHostScreenOff = targetOff => Bridge.SendHostScreenPowerRequest(targetOff);
         if (_windowToBundleId.TryGetValue(windowId, out var badgeBid) &&
             _latestBadges.TryGetValue(badgeBid, out var badgeText) &&
             !string.IsNullOrEmpty(badgeText))

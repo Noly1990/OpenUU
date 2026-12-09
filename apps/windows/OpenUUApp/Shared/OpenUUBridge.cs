@@ -604,6 +604,35 @@ public sealed unsafe class OpenUUBridge : IDisposable
         OpenUUNativeMethods.openuu_stop_remote_session(_runtime, windowId);
     }
 
+    public void SendHostScreenPowerRequest(bool screenOff)
+    {
+        if (_disposed || _runtime == IntPtr.Zero) return;
+        OpenUUNativeMethods.openuu_send_host_screen_power_req(_runtime, screenOff);
+    }
+
+    public void SendHostScreenPowerState(
+        bool supported,
+        bool allowedByHost,
+        bool physicalLan,
+        bool screenOffActive,
+        string statusHint = ""
+    )
+    {
+        if (_disposed || _runtime == IntPtr.Zero) return;
+        var bytes = ToNullTerminatedUtf8(statusHint ?? "");
+        fixed (byte* p = bytes)
+        {
+            OpenUUNativeMethods.openuu_send_host_screen_power_state(
+                _runtime,
+                supported,
+                allowedByHost,
+                physicalLan,
+                screenOffActive,
+                p
+            );
+        }
+    }
+
     public static void CancelIncomingBlob(string blobId)
     {
         if (string.IsNullOrWhiteSpace(blobId)) return;
