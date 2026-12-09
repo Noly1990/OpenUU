@@ -4,6 +4,24 @@ This file tracks key updates for each OpenUU release and stays in sync with GitH
 
 本文件记录 OpenUU 各版本的核心更新内容，并与 GitHub Releases 发布说明保持同步。自 `v0.7.15` 起，所有发布说明均同步提供**英文**与**简体中文**版本。
 
+## [v0.9.9-exp.3] - 2026-12-09 (Beta)
+
+### English
+
+#### 🍎 Fix macOS Host Crash on Client Connect When an App Reports `pid == -1` (#23)
+- **Guard Negative `processIdentifier` (`HostAppLibraryCatalog.swift`)**:
+  - Filtered out `NSRunningApplication` entries with `processIdentifier <= 0` in `buildAppList` and clamped `pid` with `UInt32(max(pid, 0))`, preventing a fatal Swift trap (`Negative value is not representable`) on client connect when running apps such as Claude Desktop report `pid == -1`.
+- Includes all fixes from `v0.9.9-exp.1` (#16) and `v0.9.9-exp.2` (#22).
+
+### 简体中文
+
+#### 🍎 修复 macOS 被控端在存在 `pid == -1` 应用（如 Claude 桌面版）时客户端连入闪退（#23）
+- **过滤非法负 PID 并防溢出强转（`HostAppLibraryCatalog.swift`）**：
+  - 在 `buildAppList` 枚举运行中应用时过滤 `processIdentifier <= 0` 的条目，并将 `UInt32(pid)` 改为 `UInt32(max(pid, 0))`，修复当本机运行 Claude 桌面版等上报 `pid == -1` 的应用时，客户端一连接就触发 Swift 整数溢出崩溃的问题。
+- 同步包含 `v0.9.9-exp.1`（#16）与 `v0.9.9-exp.2`（#22）的全部安全与稳定性修复。
+
+---
+
 ## [v0.9.9-exp.2] - 2026-12-09 (Beta)
 
 ### English

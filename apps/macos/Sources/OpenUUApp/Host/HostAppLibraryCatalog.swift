@@ -133,7 +133,8 @@ final class HostAppLibraryCatalog {
 
         // 2. Enumerate ALL running regular Dock apps
         let runningRegular = NSWorkspace.shared.runningApplications.filter { app in
-            guard app.processIdentifier != myPID,
+            guard app.processIdentifier > 0,
+                  app.processIdentifier != myPID,
                   !app.isTerminated,
                   app.activationPolicy == .regular,
                   let bid = app.bundleIdentifier,
@@ -243,7 +244,7 @@ final class HostAppLibraryCatalog {
             let summary = RemoteAppSummary(
                 bundle_id: bid,
                 name: appName,
-                pid: UInt32(pid),
+                pid: UInt32(max(pid, 0)),
                 window_count: UInt32(briefs.count),
                 icon_png_b64: iconB64,
                 is_installed_only: false,
