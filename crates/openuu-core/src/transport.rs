@@ -332,14 +332,42 @@ impl BackendSendStream {
     }
 }
 
+const CLOSE_CODE_AUTH_REJECTED: u32 = 1;
+const CLOSE_CODE_RATE_LIMITED: u32 = 2;
+
+fn map_quinn_close_error(err: quinn::ReadExactError) -> OpenUUError {
+    if let quinn::ReadExactError::ReadError(quinn::ReadError::ConnectionLost(
+        quinn::ConnectionError::ApplicationClosed(ref close),
+    )) = err
+    {
+        match close.error_code.into_inner() {
+            1 => return OpenUUError::PairingRejected(crate::wan::UNIFIED_AUTH_OR_CODE_ERR.to_string()),
+            2 => return OpenUUError::PairingRejected(crate::wan::RATE_LIMIT_ERR.to_string()),
+            _ => {}
+        }
+    }
+    OpenUUError::from(err)
+}
+
+fn map_iroh_close_error(err: iroh::endpoint::ReadExactError) -> OpenUUError {
+    if let iroh::endpoint::ReadExactError::ReadError(iroh::endpoint::ReadError::ConnectionLost(
+        iroh::endpoint::ConnectionError::ApplicationClosed(ref close),
+    )) = err
+    {
+        match close.error_code.into_inner() {
+            1 => return OpenUUError::PairingRejected(crate::wan::UNIFIED_AUTH_OR_CODE_ERR.to_string()),
+            2 => return OpenUUError::PairingRejected(crate::wan::RATE_LIMIT_ERR.to_string()),
+            _ => {}
+        }
+    }
+    OpenUUError::Wan(format!("iroh read_exact failed: {err}"))
+}
+
 impl BackendRecvStream {
     async fn read_exact(&mut self, buf: &mut [u8]) -> Result<()> {
         match self {
-            Self::Quinn(s) => Ok(s.read_exact(buf).await?),
-            Self::Iroh(s) => s
-                .read_exact(buf)
-                .await
-                .map_err(|e| OpenUUError::Wan(format!("iroh read_exact failed: {e}"))),
+            Self::Quinn(s) => s.read_exact(buf).await.map_err(map_quinn_close_error),
+            Self::Iroh(s) => s.read_exact(buf).await.map_err(map_iroh_close_error),
         }
     }
 
@@ -1329,7 +1357,10 @@ async fn complete_host_handshake(
             })),
         };
         let _ = ctrl_tx.write_all(&encode_control(&ack)?).await;
-        guard.take().close(2, b"rate limited");
+        ctrl_tx.finish();
+        let mut drain = [0u8; 16];
+        let _ = tokio::time::timeout(Duration::from_millis(350), ctrl_rx.read_chunk(&mut drain)).await;
+        guard.take().close(CLOSE_CODE_RATE_LIMITED, b"rate limited");
         return Err(OpenUUError::PairingRejected(
             crate::wan::RATE_LIMIT_ERR.to_string(),
         ));
@@ -1360,14 +1391,16 @@ async fn complete_host_handshake(
     };
 
     let mut reject_reason = String::new();
+    let mut reject_rate_limited = false;
     if !pin_ok {
         let (_failures, locked_secs) = limiter.record_failure(rate_limit_key);
         tokio::time::sleep(Duration::from_millis(300)).await;
-        reject_reason = if locked_secs.is_some() {
-            crate::wan::RATE_LIMIT_ERR.to_string()
+        if locked_secs.is_some() {
+            reject_rate_limited = true;
+            reject_reason = crate::wan::RATE_LIMIT_ERR.to_string();
         } else {
-            crate::wan::UNIFIED_AUTH_OR_CODE_ERR.to_string()
-        };
+            reject_reason = crate::wan::UNIFIED_AUTH_OR_CODE_ERR.to_string();
+        }
     } else {
         limiter.record_success(rate_limit_key);
     }
@@ -1403,7 +1436,17 @@ async fn complete_host_handshake(
     ctrl_tx.write_all(&encode_control(&ack)?).await?;
 
     if !pin_ok {
-        guard.take().close(1, b"invalid pin");
+        // Flush FIN and wait briefly for the client to read the unified HelloAck rejection
+        // before tearing down QUIC, using a neutral close reason so auth failures never leak
+        // whether the device code or password was wrong (#16).
+        ctrl_tx.finish();
+        let mut drain = [0u8; 16];
+        let _ = tokio::time::timeout(Duration::from_millis(350), ctrl_rx.read_chunk(&mut drain)).await;
+        if reject_rate_limited {
+            guard.take().close(CLOSE_CODE_RATE_LIMITED, b"rate limited");
+        } else {
+            guard.take().close(CLOSE_CODE_AUTH_REJECTED, b"auth rejected");
+        }
         return Err(OpenUUError::PairingRejected(reject_reason));
     }
 
@@ -2620,6 +2663,30 @@ mod tests {
     use crate::identity::TrustedPeer;
     use crate::protocol::{AudioCodec, VideoCodec, VIDEO_FLAG_KEYFRAME};
     use crate::wan::{bind_iroh_endpoint, OpenUUTicket};
+
+    #[tokio::test]
+    async fn wrong_pin_delivers_unified_auth_error_without_connection_lost() {
+        let host_id = DeviceIdentity::ephemeral("Host-AuthTest").unwrap();
+        let client_id = DeviceIdentity::ephemeral("Client-AuthTest").unwrap();
+        let endpoint = bind_host_endpoint(&host_id, "127.0.0.1:0".parse().unwrap()).unwrap();
+        let addr = endpoint.local_addr().unwrap();
+
+        let host_task = tokio::spawn(async move {
+            accept_client_session(&endpoint, &host_id, Some("654321")).await
+        });
+
+        let client_res = connect_to_host(&client_id, addr, "000000").await;
+        match client_res {
+            Err(OpenUUError::PairingRejected(msg)) => {
+                assert_eq!(msg, crate::wan::UNIFIED_AUTH_OR_CODE_ERR);
+            }
+            Err(other) => panic!("expected PairingRejected(UNIFIED_AUTH_OR_CODE_ERR), got: {other:?}"),
+            Ok(_) => panic!("expected wrong PIN to be rejected"),
+        }
+
+        let host_res = host_task.await.unwrap();
+        assert!(matches!(host_res, Err(OpenUUError::PairingRejected(_))));
+    }
 
     #[tokio::test]
     async fn loopback_quic_handshake_control_and_video() {

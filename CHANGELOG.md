@@ -4,6 +4,28 @@ This file tracks key updates for each OpenUU release and stays in sync with GitH
 
 本文件记录 OpenUU 各版本的核心更新内容，并与 GitHub Releases 发布说明保持同步。自 `v0.7.15` 起，所有发布说明均同步提供**英文**与**简体中文**版本。
 
+## [v0.9.9-exp.1] - 2026-12-09 (Beta)
+
+### English
+
+#### 🔒 Preserve Unified Auth Error on Host Rejection & Prevent Device Code Enumeration (#16)
+- **Flush Rejection `HelloAck` Before QUIC Close (`crates/openuu-core/src/transport.rs`)**:
+  - When the Host rejects an unauthenticated handshake (wrong/missing PIN or rate limit), it now calls `ctrl_tx.finish()` and waits briefly (up to 350ms) for the Client to receive the unified `HelloAck` rejection before closing the QUIC connection, replacing the leaking `b"invalid pin"` close reason with a neutral `b"auth rejected"`.
+- **Map QUIC ApplicationClose Codes to Unified Auth Errors (`crates/openuu-core/src/transport.rs`)**:
+  - Client-side `BackendRecvStream::read_exact` (both Quinn and Iroh) now maps `ApplicationClosed` error code `1` → `UNIFIED_AUTH_OR_CODE_ERR` ("Invalid device code or access password") and code `2` → `RATE_LIMIT_ERR`, so users no longer see a misleading `iroh read_exact failed: connection lost` error and device-code existence cannot be distinguished from a wrong password.
+- **Unit Test**: Added `wrong_pin_delivers_unified_auth_error_without_connection_lost` covering wrong-PIN handshake rejection end-to-end.
+
+### 简体中文
+
+#### 🔒 修复密码错误被误报为网络断线，保持统一鉴权提示防设备码枚举（#16）
+- **被控端先可靠送达拒绝帧再关闭连接（`crates/openuu-core/src/transport.rs`）**：
+  - 被控端拒绝未通过鉴权或触发限流的握手时，先调用 `ctrl_tx.finish()` 并短暂等待（最多 350ms）对端读完统一的拒绝 `HelloAck` 后再关闭 QUIC 连接，同时将关闭帧原因由明文 `invalid pin` 改为中立的 `auth rejected`，避免暴露具体拒绝原因。
+- **客户端兜底映射 QUIC 关闭码（`crates/openuu-core/src/transport.rs`）**：
+  - 客户端 `BackendRecvStream::read_exact`（同时覆盖 Quinn 与 Iroh）将 `ApplicationClosed` 错误码 `1` 统一映射为「设备代码不存在或访问密码错误」（`UNIFIED_AUTH_OR_CODE_ERR`）、错误码 `2` 映射为限流提示，彻底消除误导性的 `iroh read_exact failed: connection lost`，并确保设备码不存在与密码错误返回完全一致的提示。
+- **单元测试**：新增 `wrong_pin_delivers_unified_auth_error_without_connection_lost` 端到端回归测试。
+
+---
+
 ## [v0.9.7] - 2026-12-09
 
 ### English
